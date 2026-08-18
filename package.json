@@ -1,0 +1,38 @@
+{
+  "name": "jarvis-growth-engine",
+  "version": "1.0.0",
+  "description": "Jarvis Growth Engine - Sistema de Marketing, Vendas e Retenção com IA",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "format": "turbo run format",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "dependencies": {
+    "next": "^14.2.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "@supabase/supabase-js": "^2.45.4",
+    "axios": "^1.7.7",
+    "zod": "^3.23.8",
+    "typescript": "^5.5.3"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.7",
+    "typescript": "^5.5.3",
+    "@types/node": "^20.14.10",
+    "@types/react": "^18.3.3",
+    "tailwindcss": "^3.4.6"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}

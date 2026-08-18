@@ -1,0 +1,152 @@
+// app/page.tsx
+"use client";
+
+import { useEffect, useState } from "react";
+import { Users, Target, DollarSign, TrendingUp } from "lucide-react";
+import { supabase } from "@/lib/supabase/client";
+import { Lead, DashboardKpis } from "@/lib/types";
+import KpiCard from "@/components/KpiCard";
+import PipelineBoard from "@/components/PipelineBoard";
+
+export default function DashboardPage() {
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function loadLeads() {
+      try {
+        const { data, error } = await supabase
+          .from("leads")
+          .select("*")
+          .order("created_at", { ascending: false });
+
+        if (error) throw error;
+        setLeads(data || []);
+      } catch (err) {
+        setError("Não foi possível carregar os leads. Verifique a configuração do Supabase.");
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadLeads();
+  }, []);
+
+  const kpis: DashboardKpis = {
+    totalLeads: leads.length,
+    qualifiedLeads: leads.filter((l) =>
+      ["qualified", "demo", "proposal", "negotiation", "won"].includes(l.pipeline_stage)
+    ).length,
+    wonDeals: leads.filter((l) => l.pipeline_stage === "won").length,
+    revenue: 0, // calculado a partir de payments (futuro)
+    cac: null,
+    conversionRate: leads.length
+      ? Math.round(
+          (leads.filter((l) => l.pipeline_stage === "won").length / leads.length) * 100
+        )
+      : 0,
+  };
+
+  return (
+    <div className="min-h-screen bg-bg">
+      <div className="border-b border-border">
+        <div className="mx-auto max-w-7xl px-6 py-5">
+          <h1 className="text-2xl font-semibold text-white">Growth Dashboard</h1>
+          <p className="text-sm text-muted">
+            Visão geral de marketing, vendas e retenção
+          </p>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-7xl space-y-8 px-6 py-8">
+        {error && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-400">
+            ⚠️ {error}
+          </div>
+        )}
+
+        {/* KPIs */}
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <KpiCard label="Total de Leads" value={String(kpis.totalLeads)} icon={Users} />
+          <KpiCard
+            label="Leads Qualificados"
+            value={String(kpis.qualifiedLeads)}
+            icon={Target}
+          />
+          <KpiCard
+            label="Vendas Fechadas"
+            value={String(kpis.wonDeals)}
+            icon={DollarSign}
+          />
+          <KpiCard
+            label="Taxa de Conversão"
+            value={`${kpis.conversionRate}%`}
+            icon={TrendingUp}
+          />
+        </div>
+
+        {/* Pipeline */}
+        <div>
+          <h2 className="mb-3 text-lg font-semibold text-white">
+            Pipeline de Leads
+          </h2>
+          {loading ? (
+            <p className="text-sm text-muted">Carregando...</p>
+          ) : (
+            <PipelineBoard leads={leads} />
+          )}
+        </div>
+
+        {/* Últimos leads */}
+        <div>
+          <h2 className="mb-3 text-lg font-semibold text-white">
+            Leads Recentes
+          </h2>
+          <div className="overflow-hidden rounded-xl border border-border">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-surface text-muted">
+                <tr>
+                  <th className="px-4 py-3">Nome</th>
+                  <th className="px-4 py-3">Origem</th>
+                  <th className="px-4 py-3">Score</th>
+                  <th className="px-4 py-3">Estágio</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leads.slice(0, 10).map((lead) => (
+                  <tr key={lead.id} className="border-t border-border">
+                    <td className="px-4 py-3 text-white">
+                      {lead.name || lead.email || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-muted">{lead.source}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded px-2 py-0.5 text-xs ${
+                          lead.score_tier === "hot"
+                            ? "bg-red-500/20 text-red-400"
+                            : lead.score_tier === "warm"
+                            ? "bg-amber-500/20 text-amber-400"
+                            : "bg-blue-500/20 text-blue-400"
+                        }`}
+                      >
+                        {lead.score}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-muted">{lead.pipeline_stage}</td>
+                  </tr>
+                ))}
+                {!loading && leads.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-muted">
+                      Nenhum lead ainda. Configure a captação para começar.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
