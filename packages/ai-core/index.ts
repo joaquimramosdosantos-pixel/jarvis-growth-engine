@@ -16,3 +16,4 @@ export * from "./meta-ads-client";
 export * from "./manage-traffic";
 export * from "./social-engagement-client";
 export * from "./manage-engagement";
+export * from "./n8n-client";

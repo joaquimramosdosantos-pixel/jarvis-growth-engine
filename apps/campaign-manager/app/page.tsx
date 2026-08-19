@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Plus, Loader2, Sparkles } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { Campaign } from "@/lib/types";
+import AppSwitcher from "@/components/AppSwitcher";
 
 const CHANNEL_OPTIONS = ["instagram", "facebook", "email", "blog", "whatsapp"];
 
@@ -115,6 +116,9 @@ export default function CampaignManagerPage() {
           >
             <Plus className="h-4 w-4" /> Nova campanha
           </button>
+        </div>
+        <div className="mx-auto max-w-4xl px-6 pb-4">
+          <AppSwitcher current="campaign-manager" />
         </div>
       </div>
 

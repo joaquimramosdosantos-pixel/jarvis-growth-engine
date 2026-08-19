@@ -1,0 +1,126 @@
+{
+  "name": "Jarvis - Alerta de Lead Quente",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jarvis/hot-lead",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook (recebe do Jarvis)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300],
+      "webhookId": "jarvis-hot-lead"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-event-type",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "hot_lead_qualified",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-event",
+      "name": "É lead quente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "msg-text",
+              "name": "message",
+              "type": "string",
+              "value": "=🔥 Novo lead QUENTE: *{{ $json.body.data.name }}*\nScore: {{ $json.body.data.score }}/100\nOrigem: {{ $json.body.data.source }}\nContato: {{ $json.body.data.email || $json.body.data.phone }}\nMotivo: {{ $json.body.data.reasoning }}\n\n👉 Atender AGORA no Sales CRM."
+            }
+          ]
+        }
+      },
+      "id": "build-message",
+      "name": "Montar mensagem",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "SEU_CANAL_SLACK_AQUI"
+        },
+        "text": "={{ $json.message }}",
+        "otherOptions": {}
+      },
+      "id": "slack-notify",
+      "name": "Enviar no Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [920, 140],
+      "notesInFlow": true,
+      "notes": "Configure suas credenciais do Slack antes de ativar este node. Substitua SEU_CANAL_SLACK_AQUI pelo canal real."
+    },
+    {
+      "parameters": {
+        "fromEmail": "alerts@jarvis-labs.local",
+        "toEmail": "vendas@sua-empresa.com",
+        "subject": "=🔥 Lead quente: {{ $json.message.split('\\n')[0] }}",
+        "text": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "email-notify",
+      "name": "Enviar por Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [920, 320],
+      "notesInFlow": true,
+      "notes": "Configure suas credenciais SMTP antes de ativar este node."
+    }
+  ],
+  "connections": {
+    "Webhook (recebe do Jarvis)": {
+      "main": [[{ "node": "É lead quente?", "type": "main", "index": 0 }]]
+    },
+    "É lead quente?": {
+      "main": [
+        [{ "node": "Montar mensagem", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Montar mensagem": {
+      "main": [
+        [
+          { "node": "Enviar no Slack", "type": "main", "index": 0 },
+          { "node": "Enviar por Email", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Recebe o evento 'hot_lead_qualified' disparado pelo Jarvis Growth Engine (POST em N8N_WEBHOOK_URL) sempre que um lead é qualificado com tier='hot', e notifica o time de vendas no Slack e por email. Ajuste os nodes de Slack/Email com suas próprias credenciais antes de ativar."
+  }
+}

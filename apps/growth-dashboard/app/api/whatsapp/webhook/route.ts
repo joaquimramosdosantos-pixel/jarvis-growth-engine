@@ -1,7 +1,7 @@
 // app/api/whatsapp/webhook/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { qualifyLead, sendWhatsAppMessage, parseIncomingWhatsAppMessage } from "@jarvis/ai-core";
+import { qualifyLead, sendWhatsAppMessage, parseIncomingWhatsAppMessage, notifyN8n } from "@jarvis/ai-core";
 
 /**
  * Verificação do webhook exigida pela Meta ao cadastrar a URL no painel
@@ -98,6 +98,17 @@ export async function POST(req: NextRequest) {
           message: `Qualificação automática: score ${qualification.score} (${qualification.tier}). ${qualification.reasoning}`,
           agent: "lead-qualifier",
         });
+
+        if (qualification.tier === "hot") {
+          notifyN8n("hot_lead_qualified", {
+            leadId: lead.id,
+            name: profileName || lead.name,
+            phone: from,
+            score: qualification.score,
+            reasoning: qualification.reasoning,
+            source: "whatsapp",
+          }).catch(() => {});
+        }
       }
     }
 

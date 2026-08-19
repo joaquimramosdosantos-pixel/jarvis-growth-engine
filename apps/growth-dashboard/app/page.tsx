@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase/client";
 import { Lead } from "@/lib/types";
 import KpiCard from "@/components/KpiCard";
 import PipelineBoard from "@/components/PipelineBoard";
+import AppSwitcher from "@/components/AppSwitcher";
 
 interface RealMetrics {
   totalLeads: number;
@@ -71,11 +72,14 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-bg">
       <div className="border-b border-border">
-        <div className="mx-auto max-w-7xl px-6 py-5">
-          <h1 className="text-2xl font-semibold text-white">Growth Dashboard</h1>
-          <p className="text-sm text-muted">
-            Visão geral de marketing, vendas e retenção
-          </p>
+        <div className="mx-auto max-w-7xl px-6 py-5 flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-white">Growth Dashboard</h1>
+            <p className="text-sm text-muted">
+              Visão geral de marketing, vendas e retenção
+            </p>
+          </div>
+          <AppSwitcher current="dashboard" />
         </div>
       </div>
 

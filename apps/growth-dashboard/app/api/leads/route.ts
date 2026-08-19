@@ -1,7 +1,7 @@
 // app/api/leads/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { prospectLead, qualifyLead } from "@jarvis/ai-core";
+import { prospectLead, qualifyLead, notifyN8n } from "@jarvis/ai-core";
 
 export async function POST(req: NextRequest) {
   try {
@@ -103,6 +103,19 @@ export async function POST(req: NextRequest) {
           message: `Qualificação automática: score ${result.score} (${result.tier}). ${result.reasoning}`,
           agent: "lead-qualifier",
         });
+
+        // Notifica o n8n para leads quentes (best-effort — não bloqueia a resposta)
+        if (result.tier === "hot") {
+          notifyN8n("hot_lead_qualified", {
+            leadId: lead.id,
+            name: effectiveName || lead.name,
+            email,
+            phone,
+            score: result.score,
+            reasoning: result.reasoning,
+            source: source || "form",
+          }).catch(() => {});
+        }
       }
     } catch {
       // Qualificação é best-effort — o lead já foi salvo mesmo se isso falhar

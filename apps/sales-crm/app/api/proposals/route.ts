@@ -1,7 +1,7 @@
 // app/api/proposals/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { generateProposal, createPaymentLink } from "@jarvis/ai-core";
+import { generateProposal, createPaymentLink, notifyN8n } from "@jarvis/ai-core";
 
 export async function POST(req: NextRequest) {
   try {
@@ -75,6 +75,16 @@ export async function POST(req: NextRequest) {
       message: `Proposta gerada: ${planName} — R$ ${price}`,
       agent: "sales-agent",
     });
+
+    // 7. Notifica o n8n (best-effort — não bloqueia a resposta)
+    notifyN8n("proposal_sent", {
+      leadId,
+      leadName: lead.name,
+      leadEmail: lead.email,
+      planName,
+      price,
+      paymentLink: paymentResult.success ? paymentResult.url : null,
+    }).catch(() => {});
 
     return NextResponse.json({
       success: true,

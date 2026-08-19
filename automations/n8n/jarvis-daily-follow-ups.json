@@ -1,0 +1,104 @@
+{
+  "name": "Jarvis - Disparo Diário de Follow-ups",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 13 * * *"
+            }
+          ]
+        }
+      },
+      "id": "cron-trigger",
+      "name": "Todo dia às 13h UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://SEU-DOMINIO-GROWTH-DASHBOARD.vercel.app/api/cron/follow-ups",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "call-follow-up-endpoint",
+      "name": "Chamar /api/cron/follow-ups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "notesInFlow": true,
+      "notes": "1) Substitua a URL pelo domínio real do growth-dashboard na Vercel. 2) Crie uma credencial 'Header Auth' com Name=Authorization e Value=Bearer <CRON_SECRET> (mesmo valor da env var CRON_SECRET do growth-dashboard)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-sent",
+              "leftValue": "={{ $json.followUpsSent }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-any-sent",
+      "name": "Algum follow-up foi enviado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "summary",
+              "name": "summary",
+              "type": "string",
+              "value": "=✅ Follow-ups diários executados: {{ $json.followUpsSent }} de {{ $json.processed }} leads ativos receberam mensagem."
+            }
+          ]
+        }
+      },
+      "id": "build-summary",
+      "name": "Montar resumo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [920, 300]
+    }
+  ],
+  "connections": {
+    "Todo dia às 13h UTC": {
+      "main": [[{ "node": "Chamar /api/cron/follow-ups", "type": "main", "index": 0 }]]
+    },
+    "Chamar /api/cron/follow-ups": {
+      "main": [[{ "node": "Algum follow-up foi enviado?", "type": "main", "index": 0 }]]
+    },
+    "Algum follow-up foi enviado?": {
+      "main": [
+        [{ "node": "Montar resumo", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Alternativa ao Vercel Cron: dispara diariamente o endpoint /api/cron/follow-ups do growth-dashboard, que roda o Follow-up Agent sobre os leads inativos (regras D+1/D+3/D+7) e envia mensagens via WhatsApp. Use este workflow se preferir centralizar todos os agendamentos no n8n em vez de usar o Vercel Cron nativo."
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "name": "Jarvis - Captação de Lead Externa",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jarvis/external-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "external-webhook",
+      "name": "Webhook (Typeform, planilha, etc)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300],
+      "webhookId": "jarvis-external-lead",
+      "notesInFlow": true,
+      "notes": "Aponte o webhook da sua ferramenta externa (Typeform, Google Forms via Zapier/Make, planilha, etc) para esta URL do n8n."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "name",
+              "name": "name",
+              "type": "string",
+              "value": "={{ $json.body.name || $json.body.nome || '' }}"
+            },
+            {
+              "id": "email",
+              "name": "email",
+              "type": "string",
+              "value": "={{ $json.body.email || '' }}"
+            },
+            {
+              "id": "phone",
+              "name": "phone",
+              "type": "string",
+              "value": "={{ $json.body.phone || $json.body.telefone || '' }}"
+            },
+            {
+              "id": "company",
+              "name": "company",
+              "type": "string",
+              "value": "={{ $json.body.company || $json.body.empresa || '' }}"
+            },
+            {
+              "id": "message",
+              "name": "message",
+              "type": "string",
+              "value": "={{ $json.body.message || $json.body.mensagem || '' }}"
+            },
+            {
+              "id": "source",
+              "name": "source",
+              "type": "string",
+              "value": "referral"
+            }
+          ]
+        }
+      },
+      "id": "normalize-fields",
+      "name": "Normalizar campos",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 300],
+      "notesInFlow": true,
+      "notes": "Ajuste os nomes dos campos (ex: $json.body.nome) para bater com o formato da sua ferramenta externa."
+    },
+    {
+      "parameters": {
+        "url": "https://SEU-DOMINIO-GROWTH-DASHBOARD.vercel.app/api/leads",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "send-to-jarvis",
+      "name": "Enviar para /api/leads do Jarvis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300],
+      "notesInFlow": true,
+      "notes": "Substitua a URL pelo domínio real do growth-dashboard na Vercel."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"received\": true, \"leadId\": $json.leadId } }}",
+        "options": {}
+      },
+      "id": "respond-webhook",
+      "name": "Responder ao webhook original",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [920, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (Typeform, planilha, etc)": {
+      "main": [[{ "node": "Normalizar campos", "type": "main", "index": 0 }]]
+    },
+    "Normalizar campos": {
+      "main": [[{ "node": "Enviar para /api/leads do Jarvis", "type": "main", "index": 0 }]]
+    },
+    "Enviar para /api/leads do Jarvis": {
+      "main": [[{ "node": "Responder ao webhook original", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Ponte entre qualquer ferramenta externa que capture leads (Typeform, Google Forms, planilhas, outros formulários) e o Jarvis Growth Engine. Recebe o payload externo, normaliza os campos, e envia para POST /api/leads — que já dispara a prospecção e qualificação automática por IA."
+  }
+}

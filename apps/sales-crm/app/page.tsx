@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { Lead, PipelineStage } from "@/lib/types";
 import LeadCard from "@/components/LeadCard";
+import AppSwitcher from "@/components/AppSwitcher";
 
 const STAGES: { key: PipelineStage; label: string }[] = [
   { key: "new", label: "Novo" },
@@ -42,9 +43,12 @@ export default function SalesCrmPage() {
   return (
     <div className="min-h-screen bg-bg">
       <div className="border-b border-border">
-        <div className="mx-auto max-w-7xl px-6 py-5">
-          <h1 className="text-2xl font-semibold text-white">Sales CRM</h1>
-          <p className="text-sm text-muted">Pipeline de leads, propostas e vendas</p>
+        <div className="mx-auto max-w-7xl px-6 py-5 flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-white">Sales CRM</h1>
+            <p className="text-sm text-muted">Pipeline de leads, propostas e vendas</p>
+          </div>
+          <AppSwitcher current="sales-crm" />
         </div>
       </div>
 

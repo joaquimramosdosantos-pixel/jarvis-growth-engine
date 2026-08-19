@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { Sparkles, Loader2, Copy, Check } from "lucide-react";
+import AppSwitcher from "@/components/AppSwitcher";
 
 const CHANNELS = [
   { value: "instagram", label: "Instagram" },
@@ -76,11 +77,16 @@ export default function ContentStudioPage() {
   return (
     <div className="min-h-screen bg-bg">
       <div className="border-b border-border">
-        <div className="mx-auto max-w-3xl px-6 py-5">
-          <h1 className="text-2xl font-semibold text-white">Content Studio</h1>
-          <p className="text-sm text-muted">
-            Gere conteúdo com IA — Content Strategist define o ângulo, Copywriter escreve o texto final
-          </p>
+        <div className="mx-auto max-w-3xl px-6 py-5 flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-white">Content Studio</h1>
+            <p className="text-sm text-muted">
+              Gere conteúdo com IA — Content Strategist define o ângulo, Copywriter escreve o texto final
+            </p>
+          </div>
+        </div>
+        <div className="mx-auto max-w-3xl px-6 pb-4">
+          <AppSwitcher current="content-studio" />
         </div>
       </div>
 
