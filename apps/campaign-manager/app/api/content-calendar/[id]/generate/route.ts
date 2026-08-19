@@ -31,7 +31,7 @@ export async function POST(
     const { data: updated, error: updateError } = await supabaseAdmin
       .from("content_calendar")
       .update({
-        generated_content: { text: result.finalText },
+        generated_content: { text: result.finalText, visualBrief: result.visualBrief },
         status: "in_progress",
       })
       .eq("id", params.id)

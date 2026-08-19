@@ -55,6 +55,7 @@ export async function POST(req: NextRequest) {
       success: true,
       strategyBrief: result.strategyBrief,
       finalText: result.finalText,
+      visualBrief: result.visualBrief,
       saved,
     });
   } catch (err) {

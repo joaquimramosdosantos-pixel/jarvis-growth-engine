@@ -9,3 +9,6 @@ export * from "./whatsapp-client";
 export * from "./generate-calendar";
 export * from "./publish-content";
 export * from "./run-follow-ups";
+export * from "./prospect-lead";
+export * from "./analyze-metrics";
+export * from "./customer-health";

@@ -1,6 +1,7 @@
 // app/api/metrics/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { analyzeMetrics } from "@jarvis/ai-core";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
     const ltv = paidCount > 0 ? revenue / paidCount : null;
     const roi = totalSpend > 0 ? ((revenue - totalSpend) / totalSpend) * 100 : null;
 
-    return NextResponse.json({
+    const metricsSnapshot = {
       periodDays: days,
       totalLeads,
       wonLeads,
@@ -76,6 +77,21 @@ export async function GET(req: NextRequest) {
       cac: cac !== null ? Math.round(cac * 100) / 100 : null,
       ltv: ltv !== null ? Math.round(ltv * 100) / 100 : null,
       roi: roi !== null ? Math.round(roi * 10) / 10 : null,
+    };
+
+    // Analytics Agent interpreta os números e sugere ações (best-effort —
+    // se ANTHROPIC_API_KEY não estiver configurada, os números ainda são retornados)
+    let insights: string | null = null;
+    try {
+      const analysis = await analyzeMetrics(metricsSnapshot);
+      if (analysis.success) insights = analysis.insights || null;
+    } catch {
+      // insights são complementares, não bloqueiam a resposta
+    }
+
+    return NextResponse.json({
+      ...metricsSnapshot,
+      insights,
       note:
         totalSpend === 0
           ? "Sem dados de investimento em campaign_metrics — CAC/ROI não podem ser calculados ainda. Registre o spend diário das campanhas para habilitar esses cálculos."

@@ -30,6 +30,7 @@ export default function ContentStudioPage() {
   const [generating, setGenerating] = useState(false);
   const [strategyBrief, setStrategyBrief] = useState<string | null>(null);
   const [finalText, setFinalText] = useState<string | null>(null);
+  const [visualBrief, setVisualBrief] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -43,6 +44,7 @@ export default function ContentStudioPage() {
     setError(null);
     setStrategyBrief(null);
     setFinalText(null);
+    setVisualBrief(null);
 
     try {
       const res = await fetch("/api/content", {
@@ -56,6 +58,7 @@ export default function ContentStudioPage() {
 
       setStrategyBrief(data.strategyBrief);
       setFinalText(data.finalText);
+      setVisualBrief(data.visualBrief || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
     } finally {
@@ -180,6 +183,15 @@ export default function ContentStudioPage() {
               </button>
             </div>
             <p className="mt-2 whitespace-pre-wrap text-sm text-white/90">{finalText}</p>
+          </div>
+        )}
+
+        {visualBrief && (
+          <div className="rounded-xl border border-accent/30 bg-accent/5 p-5">
+            <p className="text-xs font-medium uppercase text-accent">
+              Briefing visual (Creative Agent)
+            </p>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-white/80">{visualBrief}</p>
           </div>
         )}
       </div>

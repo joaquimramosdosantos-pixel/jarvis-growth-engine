@@ -20,7 +20,7 @@ export interface ContentCalendarItem {
   channel: string;
   content_type: string;
   content_brief: string | null;
-  generated_content: { text?: string } | null;
+  generated_content: { text?: string; visualBrief?: string } | null;
   status: "planned" | "in_progress" | "published" | "scheduled" | "failed";
   created_at: string;
 }

@@ -1,7 +1,7 @@
 // app/api/leads/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { qualifyLead } from "@jarvis/ai-core/qualify-lead";
+import { prospectLead, qualifyLead } from "@jarvis/ai-core";
 
 export async function POST(req: NextRequest) {
   try {
@@ -36,12 +36,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Qualifica automaticamente com o Lead Qualifier Agent (best-effort,
+    // 2. Prospecção: valida e enriquece os dados brutos (Lead Prospector Agent),
+    //    best-effort — se falhar, segue direto para a qualificação com os dados originais
+    let effectiveName = name;
+    try {
+      const prospectResult = await prospectLead({
+        name,
+        email,
+        phone,
+        company,
+        message,
+        source: source || "form",
+      });
+
+      if (prospectResult.success) {
+        if (prospectResult.cleanedName) {
+          effectiveName = prospectResult.cleanedName;
+          await supabaseAdmin
+            .from("leads")
+            .update({ name: prospectResult.cleanedName })
+            .eq("id", lead.id);
+        }
+
+        await supabaseAdmin.from("lead_interactions").insert({
+          lead_id: lead.id,
+          channel: "system",
+          direction: "inbound",
+          message: `Prospecção: ${
+            prospectResult.isValid === false ? "dados suspeitos — revisar." : "dados validados."
+          } ${prospectResult.inferredCompany ? `Empresa inferida: ${prospectResult.inferredCompany}.` : ""} ${prospectResult.notes || ""}`.trim(),
+          agent: "lead-prospector",
+        });
+      }
+    } catch {
+      // Prospecção é best-effort — não bloqueia o fluxo
+    }
+
+    // 3. Qualifica automaticamente com o Lead Qualifier Agent (best-effort,
     //    não bloqueia a resposta se a IA falhar)
     let qualification = null;
     try {
       const result = await qualifyLead({
-        name,
+        name: effectiveName,
         email,
         company,
         role,

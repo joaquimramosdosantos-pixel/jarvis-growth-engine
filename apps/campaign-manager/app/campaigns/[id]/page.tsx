@@ -152,6 +152,12 @@ export default function CampaignDetailPage() {
                 </p>
               )}
 
+              {item.generated_content?.visualBrief && (
+                <p className="mt-2 whitespace-pre-wrap rounded-lg border border-accent/20 bg-accent/5 p-3 text-xs text-accent/90">
+                  🎨 {item.generated_content.visualBrief}
+                </p>
+              )}
+
               <div className="mt-3 flex gap-2">
                 <button
                   onClick={() => handleGenerateText(item.id)}

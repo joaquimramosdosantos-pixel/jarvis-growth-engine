@@ -17,6 +17,7 @@ interface RealMetrics {
   cac: number | null;
   ltv: number | null;
   roi: number | null;
+  insights: string | null;
   note: string | null;
 }
 
@@ -134,6 +135,16 @@ export default function DashboardPage() {
           </div>
           {metrics?.note && (
             <p className="mt-2 text-xs text-muted">ℹ️ {metrics.note}</p>
+          )}
+          {metrics?.insights && (
+            <div className="mt-3 rounded-lg border border-accent/30 bg-accent/5 p-4">
+              <p className="text-xs font-medium uppercase text-accent">
+                Recomendações (Analytics Agent)
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-white/80">
+                {metrics.insights}
+              </p>
+            </div>
           )}
         </div>
 
