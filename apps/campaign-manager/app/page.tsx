@@ -19,8 +19,10 @@ export default function CampaignManagerPage() {
   const [channels, setChannels] = useState<string[]>(["instagram"]);
   const [budget, setBudget] = useState("");
   const [generateCalendar, setGenerateCalendar] = useState(true);
+  const [generateAds, setGenerateAds] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [adsResult, setAdsResult] = useState<string | null>(null);
 
   async function loadCampaigns() {
     const { data } = await supabase
@@ -61,6 +63,31 @@ export default function CampaignManagerPage() {
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Erro ao criar campanha");
+
+      if (generateAds && budget) {
+        try {
+          const adsRes = await fetch("/api/ads/create", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              campaignId: data.campaign.id,
+              campaignName: name,
+              objective: objective || "gerar leads qualificados",
+              monthlyBudget: Number(budget),
+            }),
+          });
+          const adsData = await adsRes.json();
+          if (adsRes.ok) {
+            setAdsResult(
+              adsData.metaCampaignId
+                ? `Campanha de anúncios criada na Meta (pausada, revise antes de ativar): orçamento diário sugerido R$ ${adsData.dailyBudget}. ${adsData.reasoning}`
+                : `Plano de anúncios gerado (não foi possível criar na Meta automaticamente: ${adsData.creationError}). Orçamento diário sugerido: R$ ${adsData.dailyBudget}. ${adsData.reasoning}`
+            );
+          }
+        } catch {
+          // Ads é um passo opcional/best-effort — não bloqueia a criação da campanha
+        }
+      }
 
       setShowForm(false);
       setName("");
@@ -156,6 +183,23 @@ export default function CampaignManagerPage() {
               <Sparkles className="h-4 w-4 text-accent" />
               Gerar calendário inicial de conteúdo com IA (7 dias)
             </label>
+
+            <label className="flex items-center gap-2 text-sm text-white/80">
+              <input
+                type="checkbox"
+                checked={generateAds}
+                onChange={(e) => setGenerateAds(e.target.checked)}
+                disabled={!budget}
+              />
+              <Sparkles className="h-4 w-4 text-accent" />
+              Criar campanha de anúncios na Meta com IA (Traffic Manager Agent, requer orçamento)
+            </label>
+
+            {adsResult && (
+              <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-accent/90">
+                🎯 {adsResult}
+              </p>
+            )}
 
             {error && <p className="text-sm text-red-400">⚠️ {error}</p>}
 

@@ -1,0 +1,177 @@
+// packages/ai-core/manage-traffic.ts
+// Usa o Traffic Manager Agent para: (1) definir os parâmetros de uma nova campanha
+// de anúncios, e (2) decidir se otimiza/pausa uma campanha existente com base em insights.
+
+import { runAgent } from "./run-agent";
+import { TrafficManagerAgent } from "../../agents/traffic-manager";
+import {
+  createAdCampaign,
+  getAdInsights,
+  updateCampaignStatus,
+  AdInsights,
+} from "./meta-ads-client";
+
+export interface PlanAdCampaignInput {
+  campaignName: string;
+  objective: string; // objetivo de negócio em linguagem natural, ex: "gerar leads qualificados"
+  monthlyBudget: number; // em reais
+  targetAudience?: string;
+}
+
+export interface PlanAdCampaignResult {
+  success: boolean;
+  metaObjective?:
+    | "OUTCOME_LEADS"
+    | "OUTCOME_TRAFFIC"
+    | "OUTCOME_ENGAGEMENT"
+    | "OUTCOME_AWARENESS"
+    | "OUTCOME_SALES";
+  dailyBudget?: number;
+  reasoning?: string;
+  metaCampaignId?: string;
+  error?: string;
+}
+
+/**
+ * Pede ao Traffic Manager Agent para escolher o objetivo da Meta Ads (dentre os
+ * suportados) e o orçamento diário mais adequado, dado um objetivo de negócio em
+ * linguagem natural. Depois cria a campanha na Meta (em status PAUSED, por segurança).
+ */
+export async function planAndCreateAdCampaign(
+  input: PlanAdCampaignInput
+): Promise<PlanAdCampaignResult> {
+  const taskDescription = `Defina os parâmetros de uma campanha de anúncios na Meta (Facebook/Instagram Ads)
+para o seguinte objetivo de negócio: "${input.objective}".
+
+Orçamento mensal disponível: R$ ${input.monthlyBudget.toFixed(2)}
+${input.targetAudience ? `Público-alvo: ${input.targetAudience}` : ""}
+
+Retorne SOMENTE um JSON válido (sem markdown, sem texto extra) no formato:
+{"metaObjective": "<OUTCOME_LEADS|OUTCOME_TRAFFIC|OUTCOME_ENGAGEMENT|OUTCOME_AWARENESS|OUTCOME_SALES>", "dailyBudget": <número em reais>, "reasoning": "<justificativa curta em português>"}
+
+Escolha metaObjective com base no objetivo de negócio (ex: "gerar leads" = OUTCOME_LEADS).
+dailyBudget deve ser o orçamento mensal dividido por 30, arredondado.`;
+
+  const planResult = await runAgent({
+    agent: TrafficManagerAgent,
+    taskDescription,
+    maxTokens: 250,
+  });
+
+  if (!planResult.success || !planResult.output) {
+    return { success: false, error: planResult.error || "Sem resposta do agente" };
+  }
+
+  let plan: { metaObjective: string; dailyBudget: number; reasoning: string };
+  try {
+    const cleaned = planResult.output.replace(/```json|```/g, "").trim();
+    plan = JSON.parse(cleaned);
+  } catch {
+    return {
+      success: false,
+      error: "Não foi possível interpretar a resposta do agente como JSON",
+    };
+  }
+
+  // Cria a campanha real na Meta (best-effort — se faltar credencial, o plano
+  // ainda é retornado para o usuário revisar manualmente)
+  const campaignResult = await createAdCampaign({
+    name: input.campaignName,
+    objective: plan.metaObjective as PlanAdCampaignResult["metaObjective"],
+    dailyBudgetCents: Math.round(plan.dailyBudget * 100),
+  });
+
+  return {
+    success: true,
+    metaObjective: plan.metaObjective as PlanAdCampaignResult["metaObjective"],
+    dailyBudget: plan.dailyBudget,
+    reasoning: plan.reasoning,
+    metaCampaignId: campaignResult.success ? campaignResult.campaignId : undefined,
+    error: campaignResult.success ? undefined : campaignResult.error,
+  };
+}
+
+export interface OptimizeCampaignResult {
+  success: boolean;
+  action?: "keep" | "pause" | "increase_budget";
+  reasoning?: string;
+  insights?: AdInsights;
+  actionApplied?: boolean;
+  error?: string;
+}
+
+/**
+ * Busca os insights reais da campanha na Meta e pede ao Traffic Manager Agent
+ * para decidir a ação (manter, pausar, aumentar orçamento). A ação de pausar
+ * é aplicada automaticamente; aumentar orçamento fica só como recomendação
+ * (decisão financeira exige aprovação humana neste MVP).
+ */
+export async function optimizeCampaign(
+  metaCampaignId: string
+): Promise<OptimizeCampaignResult> {
+  const insightsResult = await getAdInsights(metaCampaignId);
+
+  if (!insightsResult.success || !insightsResult.insights) {
+    return { success: false, error: insightsResult.error || "Sem insights disponíveis" };
+  }
+
+  const insights = insightsResult.insights;
+
+  const taskDescription = `Analise a performance desta campanha de anúncios e decida a ação.
+Retorne SOMENTE um JSON válido (sem markdown, sem texto extra) no formato:
+{"action": "<keep|pause|increase_budget>", "reasoning": "<justificativa curta em português>"}
+
+Métricas atuais:
+- Impressões: ${insights.impressions}
+- Cliques: ${insights.clicks}
+- Gasto: R$ ${insights.spend.toFixed(2)}
+- CTR: ${insights.ctr.toFixed(2)}%
+- CPC: R$ ${insights.cpc.toFixed(2)}
+
+Critérios: CTR abaixo de 0.5% com gasto relevante (>R$ 20) sugere "pause". CTR acima de 2% com
+CPC controlado sugere "increase_budget". Caso contrário, "keep".`;
+
+  const decisionResult = await runAgent({
+    agent: TrafficManagerAgent,
+    taskDescription,
+    maxTokens: 200,
+  });
+
+  if (!decisionResult.success || !decisionResult.output) {
+    return {
+      success: false,
+      insights,
+      error: decisionResult.error || "Sem resposta do agente",
+    };
+  }
+
+  let decision: { action: "keep" | "pause" | "increase_budget"; reasoning: string };
+  try {
+    const cleaned = decisionResult.output.replace(/```json|```/g, "").trim();
+    decision = JSON.parse(cleaned);
+  } catch {
+    return {
+      success: false,
+      insights,
+      error: "Não foi possível interpretar a resposta do agente como JSON",
+    };
+  }
+
+  let actionApplied = false;
+  if (decision.action === "pause") {
+    const pauseResult = await updateCampaignStatus({
+      campaignId: metaCampaignId,
+      status: "PAUSED",
+    });
+    actionApplied = pauseResult.success;
+  }
+  // "increase_budget" não é aplicado automaticamente — fica como recomendação
+
+  return {
+    success: true,
+    action: decision.action,
+    reasoning: decision.reasoning,
+    insights,
+    actionApplied,
+  };
+}

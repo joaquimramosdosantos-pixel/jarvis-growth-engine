@@ -12,3 +12,7 @@ export * from "./run-follow-ups";
 export * from "./prospect-lead";
 export * from "./analyze-metrics";
 export * from "./customer-health";
+export * from "./meta-ads-client";
+export * from "./manage-traffic";
+export * from "./social-engagement-client";
+export * from "./manage-engagement";
