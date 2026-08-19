@@ -1,0 +1,44 @@
+project_id = "jarvis-growth-engine"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[inbucket]
+# Captura emails enviados localmente (confirmação de cadastro, etc) —
+# acesse http://localhost:54324 para ler os "emails" recebidos em dev.
+enabled = true
+port = 54324
+
+[auth]
+enabled = true
+site_url = "http://localhost:3001"
+additional_redirect_urls = [
+  "http://localhost:3001",
+  "http://localhost:3002",
+  "http://localhost:3003",
+  "http://localhost:3004",
+]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+# Em desenvolvimento local, desabilita a confirmação por email para
+# facilitar testes (você consegue logar imediatamente após o cadastro).
+# Nunca use enable_confirmations = false em produção.
+enable_confirmations = false
+
+[analytics]
+enabled = false

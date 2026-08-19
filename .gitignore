@@ -23,3 +23,7 @@ logs
 tmp
 temp
 .tmp
+
+# Supabase CLI local
+supabase/.branches
+supabase/.temp

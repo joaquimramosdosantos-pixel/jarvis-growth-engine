@@ -41,7 +41,7 @@ compartilham o mesmo banco Supabase e se conectam via um menu de navegação
 
 No **SQL Editor**:
 1. Cole todo o conteúdo de `supabase/schema.sql` → **Run**
-2. Depois cole todo o conteúdo de `supabase/migrations/002_fix_null_company_rls.sql` → **Run**
+2. Depois cole todo o conteúdo de `supabase/migrations/20250101000001_fix_null_company_rls.sql` → **Run**
    (corrige um bug de RLS onde leads capturados sem empresa vinculada ficavam invisíveis)
 
 ### 1.3 Copiar credenciais
@@ -203,7 +203,7 @@ Se todos os 8 pontos funcionarem, o sistema está 100% operacional em produção
 
 ## Checklist final
 
-- [ ] Supabase: schema.sql + 002_fix_null_company_rls.sql executados
+- [ ] Supabase: schema.sql + 20250101000001_fix_null_company_rls.sql executados
 - [ ] GitHub: repositório criado e código enviado
 - [ ] Vercel: 4 projetos deployados (um por app)
 - [ ] Env vars: comuns + específicas de cada app + URLs cruzadas entre os 4 apps
@@ -223,7 +223,7 @@ Confirme que o Root Directory no projeto Vercel está setado para
 app tem `transpilePackages: ["@jarvis/ai-core"]` (já vem configurado).
 
 ### Leads não aparecem no dashboard
-Confirme que rodou a migration `002_fix_null_company_rls.sql` — sem ela,
+Confirme que rodou a migration `20250101000001_fix_null_company_rls.sql` — sem ela,
 leads capturados sem empresa vinculada ficam invisíveis por causa de RLS.
 
 ### AppSwitcher não navega para os outros apps

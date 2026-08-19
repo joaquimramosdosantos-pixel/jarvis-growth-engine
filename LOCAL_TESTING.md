@@ -33,6 +33,26 @@ Isso instala as dependências dos 4 apps + do pacote ai-core de uma vez
 
 ## Passo 2 — Configurar o Supabase
 
+Você tem 2 opções:
+
+### Opção A — Supabase local via Docker (recomendado para testes)
+
+Não precisa de conta, dados de demonstração já vêm prontos. Veja o guia
+completo em `SUPABASE_LOCAL.md`. Resumo:
+
+```bash
+bash setup-supabase-local.sh
+```
+
+Esse comando já sobe o banco, aplica o schema e escreve os 4 `.env.local`
+sozinho — se for por este caminho, pule direto para o Passo 4 deste guia
+(o Passo 3 já fica pronto automaticamente).
+
+### Opção B — Supabase na nuvem (supabase.com)
+
+Use esta opção se quiser um banco persistente e acessível de qualquer
+lugar, ou testar mais próximo do ambiente de produção.
+
 ### 2.1 Criar o projeto
 
 1. supabase.com → New Project
@@ -43,7 +63,7 @@ Isso instala as dependências dos 4 apps + do pacote ai-core de uma vez
 No SQL Editor do Supabase, nesta ordem:
 
 1. Cole todo o conteúdo de `supabase/schema.sql` e clique em Run
-2. Cole todo o conteúdo de `supabase/migrations/002_fix_null_company_rls.sql` e clique em Run
+2. Cole todo o conteúdo de `supabase/migrations/20250101000001_fix_null_company_rls.sql` e clique em Run
 
 ### 2.3 Copiar as credenciais
 
@@ -59,8 +79,12 @@ por padrão).
 
 ## Passo 3 — Criar os .env.local (automático)
 
-Rode o script que já preparei — ele pergunta os valores uma vez e distribui
-para os 4 apps, já com as portas certas:
+*(Pule este passo se você usou `setup-supabase-local.sh` no Passo 2 —
+Opção A — ele já criou os 4 `.env.local` sozinho.)*
+
+Se você foi pela Opção B (Supabase na nuvem), rode o script que já preparei
+— ele pergunta os valores uma vez e distribui para os 4 apps, já com as
+portas certas:
 
 ```bash
 bash setup-local.sh
@@ -140,7 +164,7 @@ Siga nesta ordem — cada passo alimenta o próximo.
    score e tier (se ANTHROPIC_API_KEY estiver configurada)
 
 Se o lead não aparecer: confira se rodou a migration
-002_fix_null_company_rls.sql (é a causa mais comum).
+20250101000001_fix_null_company_rls.sql (é a causa mais comum).
 
 ### 5.4 Testar o Sales CRM
 1. Clique no AppSwitcher (menu no topo) → Sales CRM (ou acesse
