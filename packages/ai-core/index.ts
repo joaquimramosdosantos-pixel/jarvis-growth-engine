@@ -6,3 +6,6 @@ export * from "./generate-proposal";
 export * from "./payment-link";
 export * from "./generate-content";
 export * from "./whatsapp-client";
+export * from "./generate-calendar";
+export * from "./publish-content";
+export * from "./run-follow-ups";

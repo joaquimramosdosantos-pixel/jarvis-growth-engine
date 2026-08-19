@@ -1,0 +1,154 @@
+// packages/ai-core/publish-content.ts
+// Publica uma peça de conteúdo no canal correspondente.
+// Hoje suporta Instagram/Facebook via Meta Graph API (texto). Outros canais ficam
+// como "manual" — o texto é gerado mas a publicação é feita fora do sistema.
+
+export type PublishChannel = "instagram" | "facebook" | "email" | "blog" | "whatsapp";
+
+export interface PublishContentInput {
+  channel: PublishChannel;
+  text: string;
+  imageUrl?: string; // opcional, para posts com imagem
+}
+
+export interface PublishContentResult {
+  success: boolean;
+  externalId?: string;
+  requiresManualAction?: boolean;
+  error?: string;
+}
+
+/**
+ * Publica conteúdo no canal indicado. Meta (Instagram/Facebook) usa a Graph API
+ * diretamente. Os demais canais (email, blog, whatsapp) ainda não têm publicação
+ * automática neste MVP — retornam requiresManualAction=true para o usuário copiar
+ * o texto e publicar manualmente.
+ */
+export async function publishContent(
+  input: PublishContentInput
+): Promise<PublishContentResult> {
+  if (input.channel === "facebook") {
+    return publishToFacebook(input);
+  }
+
+  if (input.channel === "instagram") {
+    return publishToInstagram(input);
+  }
+
+  // Email, blog, whatsapp: sem publicação automática neste MVP
+  return {
+    success: true,
+    requiresManualAction: true,
+  };
+}
+
+async function publishToFacebook(
+  input: PublishContentInput
+): Promise<PublishContentResult> {
+  const pageId = process.env.META_BUSINESS_ACCOUNT_ID;
+  const accessToken = process.env.META_ACCESS_TOKEN;
+
+  if (!pageId || !accessToken) {
+    return {
+      success: false,
+      error: "META_BUSINESS_ACCOUNT_ID ou META_ACCESS_TOKEN não configurados",
+    };
+  }
+
+  try {
+    const endpoint = input.imageUrl
+      ? `https://graph.facebook.com/v20.0/${pageId}/photos`
+      : `https://graph.facebook.com/v20.0/${pageId}/feed`;
+
+    const params = new URLSearchParams({
+      access_token: accessToken,
+      ...(input.imageUrl
+        ? { url: input.imageUrl, caption: input.text }
+        : { message: input.text }),
+    });
+
+    const response = await fetch(`${endpoint}?${params.toString()}`, {
+      method: "POST",
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      return { success: false, error: `Facebook API error: ${errorBody}` };
+    }
+
+    const data = await response.json();
+    return { success: true, externalId: data.id || data.post_id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao publicar no Facebook",
+    };
+  }
+}
+
+async function publishToInstagram(
+  input: PublishContentInput
+): Promise<PublishContentResult> {
+  const igUserId = process.env.META_BUSINESS_ACCOUNT_ID; // Instagram Business Account ID
+  const accessToken = process.env.META_ACCESS_TOKEN;
+
+  if (!igUserId || !accessToken) {
+    return {
+      success: false,
+      error: "META_BUSINESS_ACCOUNT_ID ou META_ACCESS_TOKEN não configurados",
+    };
+  }
+
+  if (!input.imageUrl) {
+    return {
+      success: false,
+      error: "Instagram exige imageUrl (posts de texto puro não são suportados pela API)",
+    };
+  }
+
+  try {
+    // Etapa 1: cria o container de mídia
+    const createParams = new URLSearchParams({
+      access_token: accessToken,
+      image_url: input.imageUrl,
+      caption: input.text,
+    });
+
+    const createResponse = await fetch(
+      `https://graph.facebook.com/v20.0/${igUserId}/media?${createParams.toString()}`,
+      { method: "POST" }
+    );
+
+    if (!createResponse.ok) {
+      const errorBody = await createResponse.text();
+      return { success: false, error: `Instagram API error (criação): ${errorBody}` };
+    }
+
+    const createData = await createResponse.json();
+    const creationId = createData.id;
+
+    // Etapa 2: publica o container criado
+    const publishParams = new URLSearchParams({
+      access_token: accessToken,
+      creation_id: creationId,
+    });
+
+    const publishResponse = await fetch(
+      `https://graph.facebook.com/v20.0/${igUserId}/media_publish?${publishParams.toString()}`,
+      { method: "POST" }
+    );
+
+    if (!publishResponse.ok) {
+      const errorBody = await publishResponse.text();
+      return { success: false, error: `Instagram API error (publicação): ${errorBody}` };
+    }
+
+    const publishData = await publishResponse.json();
+    return { success: true, externalId: publishData.id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao publicar no Instagram",
+    };
+  }
+}

@@ -4,12 +4,25 @@
 import { useEffect, useState } from "react";
 import { Users, Target, DollarSign, TrendingUp } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
-import { Lead, DashboardKpis } from "@/lib/types";
+import { Lead } from "@/lib/types";
 import KpiCard from "@/components/KpiCard";
 import PipelineBoard from "@/components/PipelineBoard";
 
+interface RealMetrics {
+  totalLeads: number;
+  wonLeads: number;
+  conversionRate: number;
+  revenue: number;
+  totalSpend: number;
+  cac: number | null;
+  ltv: number | null;
+  roi: number | null;
+  note: string | null;
+}
+
 export default function DashboardPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [metrics, setMetrics] = useState<RealMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,23 +42,30 @@ export default function DashboardPage() {
         setLoading(false);
       }
     }
+
+    async function loadMetrics() {
+      try {
+        const res = await fetch("/api/metrics?days=30");
+        const data = await res.json();
+        if (res.ok) setMetrics(data);
+      } catch {
+        // métricas são complementares — falha aqui não bloqueia o resto do dashboard
+      }
+    }
+
     loadLeads();
+    loadMetrics();
   }, []);
 
-  const kpis: DashboardKpis = {
-    totalLeads: leads.length,
-    qualifiedLeads: leads.filter((l) =>
-      ["qualified", "demo", "proposal", "negotiation", "won"].includes(l.pipeline_stage)
-    ).length,
-    wonDeals: leads.filter((l) => l.pipeline_stage === "won").length,
-    revenue: 0, // calculado a partir de payments (futuro)
-    cac: null,
-    conversionRate: leads.length
-      ? Math.round(
-          (leads.filter((l) => l.pipeline_stage === "won").length / leads.length) * 100
-        )
-      : 0,
-  };
+  const qualifiedLeads = leads.filter((l) =>
+    ["qualified", "demo", "proposal", "negotiation", "won"].includes(l.pipeline_stage)
+  ).length;
+  const wonDeals = leads.filter((l) => l.pipeline_stage === "won").length;
+  const conversionRate = metrics
+    ? metrics.conversionRate
+    : leads.length
+    ? Math.round((wonDeals / leads.length) * 100)
+    : 0;
 
   return (
     <div className="min-h-screen bg-bg">
@@ -67,22 +87,54 @@ export default function DashboardPage() {
 
         {/* KPIs */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <KpiCard label="Total de Leads" value={String(kpis.totalLeads)} icon={Users} />
+          <KpiCard label="Total de Leads" value={String(leads.length)} icon={Users} />
           <KpiCard
             label="Leads Qualificados"
-            value={String(kpis.qualifiedLeads)}
+            value={String(qualifiedLeads)}
             icon={Target}
           />
           <KpiCard
             label="Vendas Fechadas"
-            value={String(kpis.wonDeals)}
+            value={String(wonDeals)}
             icon={DollarSign}
           />
           <KpiCard
             label="Taxa de Conversão"
-            value={`${kpis.conversionRate}%`}
+            value={`${conversionRate}%`}
             icon={TrendingUp}
           />
+        </div>
+
+        {/* CAC / LTV / ROI (últimos 30 dias) */}
+        <div>
+          <h2 className="mb-3 text-lg font-semibold text-white">
+            Métricas de Vendas (últimos 30 dias)
+          </h2>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <KpiCard
+              label="Receita"
+              value={metrics ? `R$ ${metrics.revenue.toFixed(2)}` : "—"}
+              icon={DollarSign}
+            />
+            <KpiCard
+              label="CAC"
+              value={metrics?.cac !== null && metrics ? `R$ ${metrics.cac.toFixed(2)}` : "—"}
+              icon={Target}
+            />
+            <KpiCard
+              label="LTV"
+              value={metrics?.ltv !== null && metrics ? `R$ ${metrics.ltv.toFixed(2)}` : "—"}
+              icon={TrendingUp}
+            />
+            <KpiCard
+              label="ROI"
+              value={metrics?.roi !== null && metrics ? `${metrics.roi.toFixed(1)}%` : "—"}
+              icon={TrendingUp}
+            />
+          </div>
+          {metrics?.note && (
+            <p className="mt-2 text-xs text-muted">ℹ️ {metrics.note}</p>
+          )}
         </div>
 
         {/* Pipeline */}
