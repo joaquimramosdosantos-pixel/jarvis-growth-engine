@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Jarvis Growth Engine - Sistema de Marketing, Vendas e Retenção com IA",
   "private": true,
+  "packageManager": "npm@10.8.2",
   "workspaces": [
     "apps/*",
     "packages/*"
