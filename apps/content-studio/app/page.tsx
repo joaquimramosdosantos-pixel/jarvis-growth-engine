@@ -2,7 +2,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, Loader2, Copy, Check } from "lucide-react";
+import { Sparkles, Loader2, Copy, Check, Image as ImageIcon, Video } from "lucide-react";
 import AppSwitcher from "@/components/AppSwitcher";
 
 const CHANNELS = [
@@ -35,6 +35,15 @@ export default function ContentStudioPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [generatingImage, setGeneratingImage] = useState(false);
+  const [imageDataUri, setImageDataUri] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [imageProvider, setImageProvider] = useState<"openai" | "gemini">("openai");
+
+  const [generatingVideo, setGeneratingVideo] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+
   async function handleGenerate() {
     if (!topic.trim()) {
       setError("Informe o tema do conteúdo");
@@ -46,6 +55,10 @@ export default function ContentStudioPage() {
     setStrategyBrief(null);
     setFinalText(null);
     setVisualBrief(null);
+    setImageDataUri(null);
+    setImageError(null);
+    setVideoUrl(null);
+    setVideoError(null);
 
     try {
       const res = await fetch("/api/content", {
@@ -72,6 +85,54 @@ export default function ContentStudioPage() {
     navigator.clipboard.writeText(finalText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function handleGenerateImage() {
+    if (!visualBrief) return;
+    setGeneratingImage(true);
+    setImageError(null);
+    setImageDataUri(null);
+
+    try {
+      const res = await fetch("/api/content/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: visualBrief, provider: imageProvider }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao gerar imagem");
+      setImageDataUri(data.imageDataUri);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Erro inesperado");
+    } finally {
+      setGeneratingImage(false);
+    }
+  }
+
+  async function handleGenerateVideo() {
+    if (!visualBrief) return;
+    setGeneratingVideo(true);
+    setVideoError(null);
+    setVideoUrl(null);
+
+    try {
+      const res = await fetch("/api/content/video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: visualBrief,
+          imageDataUri: imageDataUri || undefined,
+          aspectRatio: channel === "instagram" ? "9:16" : "16:9",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao gerar vídeo");
+      setVideoUrl(data.videoUrl);
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : "Erro inesperado");
+    } finally {
+      setGeneratingVideo(false);
+    }
   }
 
   return (
@@ -198,6 +259,62 @@ export default function ContentStudioPage() {
               Briefing visual (Creative Agent)
             </p>
             <p className="mt-2 whitespace-pre-wrap text-sm text-white/80">{visualBrief}</p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+              <select
+                value={imageProvider}
+                onChange={(e) => setImageProvider(e.target.value as "openai" | "gemini")}
+                className="rounded-lg border border-border bg-bg px-2 py-1.5 text-xs text-white outline-none"
+              >
+                <option value="openai">OpenAI (gpt-image-2)</option>
+                <option value="gemini">Gemini (Imagen)</option>
+              </select>
+
+              <button
+                onClick={handleGenerateImage}
+                disabled={generatingImage}
+                className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+              >
+                {generatingImage ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ImageIcon className="h-3.5 w-3.5" />
+                )}
+                {generatingImage ? "Gerando imagem..." : "Gerar imagem"}
+              </button>
+
+              <button
+                onClick={handleGenerateVideo}
+                disabled={generatingVideo}
+                className="flex items-center gap-1.5 rounded-lg border border-accent text-accent px-3 py-1.5 text-xs font-medium hover:bg-accent/10 disabled:opacity-60"
+              >
+                {generatingVideo ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Video className="h-3.5 w-3.5" />
+                )}
+                {generatingVideo ? "Gerando vídeo (pode levar minutos)..." : "Gerar vídeo (Veo)"}
+              </button>
+            </div>
+
+            {imageError && <p className="mt-2 text-xs text-red-400">⚠️ {imageError}</p>}
+            {videoError && <p className="mt-2 text-xs text-red-400">⚠️ {videoError}</p>}
+
+            {imageDataUri && (
+              <img
+                src={imageDataUri}
+                alt="Imagem gerada por IA"
+                className="mt-4 w-full rounded-lg border border-border"
+              />
+            )}
+
+            {videoUrl && (
+              <video
+                src={videoUrl}
+                controls
+                className="mt-4 w-full rounded-lg border border-border"
+              />
+            )}
           </div>
         )}
       </div>
