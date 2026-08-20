@@ -64,6 +64,7 @@ No SQL Editor do Supabase, nesta ordem:
 
 1. Cole todo o conteúdo de `supabase/schema.sql` e clique em Run
 2. Cole todo o conteúdo de `supabase/migrations/20250101000001_fix_null_company_rls.sql` e clique em Run
+3. Cole todo o conteúdo de `supabase/migrations/20250101000002_fix_null_company_rls_children.sql` e clique em Run
 
 ### 2.3 Copiar as credenciais
 
@@ -163,8 +164,9 @@ Siga nesta ordem — cada passo alimenta o próximo.
 2. O lead deve aparecer no pipeline e na tabela "Leads Recentes", já com
    score e tier (se ANTHROPIC_API_KEY estiver configurada)
 
-Se o lead não aparecer: confira se rodou a migration
-20250101000001_fix_null_company_rls.sql (é a causa mais comum).
+Se o lead não aparecer: confira se rodou as migrations
+20250101000001_fix_null_company_rls.sql e
+20250101000002_fix_null_company_rls_children.sql (é a causa mais comum).
 
 ### 5.4 Testar o Sales CRM
 1. Clique no AppSwitcher (menu no topo) → Sales CRM (ou acesse

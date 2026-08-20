@@ -85,7 +85,8 @@ supabase db reset
 
 Isso roda, nesta ordem:
 1. `supabase/migrations/20250101000000_initial_schema.sql` (schema completo)
-2. `supabase/migrations/20250101000001_fix_null_company_rls.sql` (correção de RLS)
+2. `supabase/migrations/20250101000001_fix_null_company_rls.sql` (correção de RLS - tabelas base)
+3. `supabase/migrations/20250101000002_fix_null_company_rls_children.sql` (correção de RLS - tabelas filhas)
 3. `supabase/seed.sql` (5 leads, 1 campanha, 1 venda — dados de demonstração)
 
 ### 3. Preencher os `.env.local`
