@@ -1,7 +1,7 @@
 // app/api/whatsapp/webhook/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { qualifyLead, sendWhatsAppMessage, parseIncomingWhatsAppMessage, notifyN8n } from "@jarvis/ai-core";
+import { getLeadsServer, createLeadServer, updateLeadServer, createLeadInteractionServer } from "@jarvis/platform-data-client";
 
 /**
  * Verificação do webhook exigida pela Meta ao cadastrar a URL no painel
@@ -39,35 +39,23 @@ export async function POST(req: NextRequest) {
     const { from, text, profileName } = incoming;
 
     // 1. Busca lead existente por telefone, ou cria um novo
-    const { data: existingLead } = await supabaseAdmin
-      .from("leads")
-      .select("*")
-      .eq("phone", from)
-      .maybeSingle();
+    const { leads: existingLeads } = await getLeadsServer(null, from);
+    const existingLead = existingLeads?.[0] || null;
 
     let lead = existingLead;
 
     if (!lead) {
-      const { data: newLead, error: insertError } = await supabaseAdmin
-        .from("leads")
-        .insert({
-          name: profileName || null,
-          phone: from,
-          source: "whatsapp",
-          pipeline_stage: "new",
-        })
-        .select()
-        .single();
-
-      if (insertError) {
-        return NextResponse.json({ error: insertError.message }, { status: 500 });
-      }
+      const { lead: newLead } = await createLeadServer({
+        name: profileName || null,
+        phone: from,
+        source: "whatsapp",
+        pipeline_stage: "new",
+      });
       lead = newLead;
     }
 
     // 2. Registra a mensagem recebida
-    await supabaseAdmin.from("lead_interactions").insert({
-      lead_id: lead.id,
+    await createLeadInteractionServer(lead.id, {
       channel: "whatsapp",
       direction: "inbound",
       message: text,
@@ -82,17 +70,13 @@ export async function POST(req: NextRequest) {
       });
 
       if (qualification.success) {
-        await supabaseAdmin
-          .from("leads")
-          .update({
-            score: qualification.score,
-            score_tier: qualification.tier,
-            pipeline_stage: "qualifying",
-          })
-          .eq("id", lead.id);
+        await updateLeadServer(lead.id, {
+          score: qualification.score,
+          score_tier: qualification.tier,
+          pipeline_stage: "qualifying",
+        });
 
-        await supabaseAdmin.from("lead_interactions").insert({
-          lead_id: lead.id,
+        await createLeadInteractionServer(lead.id, {
           channel: "system",
           direction: "inbound",
           message: `Qualificação automática: score ${qualification.score} (${qualification.tier}). ${qualification.reasoning}`,
@@ -120,8 +104,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (replyResult.success) {
-      await supabaseAdmin.from("lead_interactions").insert({
-        lead_id: lead.id,
+      await createLeadInteractionServer(lead.id, {
         channel: "whatsapp",
         direction: "outbound",
         message: "Mensagem automática de confirmação enviada",

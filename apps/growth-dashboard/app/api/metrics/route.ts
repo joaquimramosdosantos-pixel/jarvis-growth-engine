@@ -1,7 +1,12 @@
 // app/api/metrics/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { analyzeMetrics } from "@jarvis/ai-core";
+import {
+  getLeadsServer,
+  getPaymentsServer,
+  getCampaignsServer,
+  getCampaignMetricsServer,
+} from "@jarvis/platform-data-client";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -13,52 +18,36 @@ export async function GET(req: NextRequest) {
   const sinceIso = sinceDate.toISOString();
 
   try {
-    // 1. Leads do período
-    let leadsQuery = supabaseAdmin
-      .from("leads")
-      .select("id, pipeline_stage, created_at")
-      .gte("created_at", sinceIso);
-    if (organizationId) leadsQuery = leadsQuery.eq("organization_id", organizationId);
-    const { data: leads, error: leadsError } = await leadsQuery;
-    if (leadsError) throw leadsError;
+    // 1. Leads do período (filtro de data feito aqui — a Data API devolve
+    //    todos os leads da organização, a regra de "últimos N dias" é
+    //    específica deste app, não precisa virar parâmetro genérico da API)
+    const { leads: allLeads } = await getLeadsServer(organizationId);
+    const leads = (allLeads || []).filter((l) => l.created_at >= sinceIso);
 
-    const totalLeads = leads?.length || 0;
-    const wonLeads = leads?.filter((l) => l.pipeline_stage === "won").length || 0;
-    const leadIds = leads?.map((l) => l.id) || [];
+    const totalLeads = leads.length;
+    const wonLeads = leads.filter((l) => l.pipeline_stage === "won").length;
+    const leadIds = leads.map((l) => l.id);
 
     // 2. Pagamentos confirmados vinculados a esses leads (receita real)
     let revenue = 0;
     let paidCount = 0;
     if (leadIds.length > 0) {
-      const { data: payments, error: paymentsError } = await supabaseAdmin
-        .from("payments")
-        .select("amount, status, lead_id")
-        .in("lead_id", leadIds)
-        .eq("status", "paid");
-      if (paymentsError) throw paymentsError;
-
+      const { payments } = await getPaymentsServer(leadIds, "paid");
       revenue = (payments || []).reduce((sum, p) => sum + Number(p.amount || 0), 0);
       paidCount = payments?.length || 0;
     }
 
     // 3. Investimento em campanhas do período (spend)
-    let campaignsQuery = supabaseAdmin.from("campaigns").select("id");
-    if (organizationId) campaignsQuery = campaignsQuery.eq("organization_id", organizationId);
-    const { data: campaigns } = await campaignsQuery;
-    const campaignIds = campaigns?.map((c) => c.id) || [];
+    const { campaigns } = await getCampaignsServer(organizationId);
+    const campaignIds = (campaigns || []).map((c) => c.id);
 
     let totalSpend = 0;
     if (campaignIds.length > 0) {
-      const { data: campaignMetrics } = await supabaseAdmin
-        .from("campaign_metrics")
-        .select("spend, date")
-        .in("campaign_id", campaignIds)
-        .gte("date", sinceIso.slice(0, 10));
-
-      totalSpend = (campaignMetrics || []).reduce(
-        (sum, m) => sum + Number(m.spend || 0),
-        0
+      const { metrics: campaignMetrics } = await getCampaignMetricsServer(
+        campaignIds,
+        sinceIso.slice(0, 10)
       );
+      totalSpend = (campaignMetrics || []).reduce((sum, m) => sum + Number(m.spend || 0), 0);
     }
 
     // 4. Cálculos finais

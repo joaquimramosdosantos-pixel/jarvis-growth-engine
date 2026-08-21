@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Users, Target, DollarSign, TrendingUp } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { getMyProfile, getLeads } from "@jarvis/platform-data-client";
 import { Lead } from "@/lib/types";
 import KpiCard from "@/components/KpiCard";
 import PipelineBoard from "@/components/PipelineBoard";
@@ -30,45 +31,46 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
     async function checkAuthAndOrg() {
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
         router.push("/login");
         return;
       }
+      setAccessToken(token);
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("active_organization_id")
-        .eq("id", userData.user.id)
-        .single();
-
-      if (!profile?.active_organization_id) {
+      // Organização ativa agora vem da Data API (jarvis-core), não de uma
+      // consulta direta ao Supabase — nenhum app além do Core toca a
+      // tabela `profiles` diretamente.
+      try {
+        const { profile } = await getMyProfile(token);
+        if (!profile.active_organization_id) {
+          router.push("/onboarding");
+          return;
+        }
+        setOrganizationId(profile.active_organization_id);
+        setCheckingAuth(false);
+      } catch {
         router.push("/onboarding");
-        return;
       }
-
-      setCheckingAuth(false);
     }
     checkAuthAndOrg();
   }, [router]);
 
   useEffect(() => {
-    if (checkingAuth) return;
+    if (checkingAuth || !accessToken || !organizationId) return;
 
     async function loadLeads() {
       try {
-        const { data, error } = await supabase
-          .from("leads")
-          .select("*")
-          .order("created_at", { ascending: false });
-
-        if (error) throw error;
+        const { leads: data } = await getLeads(accessToken!, organizationId);
         setLeads(data || []);
       } catch (err) {
-        setError("Não foi possível carregar os leads. Verifique a configuração do Supabase.");
+        setError("Não foi possível carregar os leads. Verifique a configuração da Data API.");
       } finally {
         setLoading(false);
       }
@@ -76,7 +78,7 @@ export default function DashboardPage() {
 
     async function loadMetrics() {
       try {
-        const res = await fetch("/api/metrics?days=30");
+        const res = await fetch(`/api/metrics?days=30&organizationId=${organizationId}`);
         const data = await res.json();
         if (res.ok) setMetrics(data);
       } catch {
@@ -86,7 +88,8 @@ export default function DashboardPage() {
 
     loadLeads();
     loadMetrics();
-  }, [checkingAuth]);
+  }, [checkingAuth, accessToken, organizationId]);
+
 
   const qualifiedLeads = leads.filter((l) =>
     ["qualified", "demo", "proposal", "negotiation", "won"].includes(l.pipeline_stage)

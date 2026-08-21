@@ -1,7 +1,11 @@
 // app/api/leads/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { prospectLead, qualifyLead, notifyN8n } from "@jarvis/ai-core";
+import {
+  createLeadServer,
+  updateLeadServer,
+  createLeadInteractionServer,
+} from "@jarvis/platform-data-client";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,26 +19,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Cria o lead com status inicial "new"
-    const { data: lead, error: insertError } = await supabaseAdmin
-      .from("leads")
-      .insert({
-        organization_id: organization_id || null,
-        name: name || null,
-        email: email || null,
-        phone: phone || null,
-        source: source || "form",
-        pipeline_stage: "new",
-      })
-      .select()
-      .single();
-
-    if (insertError || !lead) {
-      return NextResponse.json(
-        { error: insertError?.message || "Erro ao criar lead" },
-        { status: 500 }
-      );
-    }
+    // 1. Cria o lead com status inicial "new" (via Data API, não mais Supabase direto)
+    const { lead } = await createLeadServer({
+      organizationId: organization_id || null,
+      name: name || null,
+      email: email || null,
+      phone: phone || null,
+      source: source || "form",
+      pipeline_stage: "new",
+    });
 
     // 2. Prospecção: valida e enriquece os dados brutos (Lead Prospector Agent),
     //    best-effort — se falhar, segue direto para a qualificação com os dados originais
@@ -52,14 +45,10 @@ export async function POST(req: NextRequest) {
       if (prospectResult.success) {
         if (prospectResult.cleanedName) {
           effectiveName = prospectResult.cleanedName;
-          await supabaseAdmin
-            .from("leads")
-            .update({ name: prospectResult.cleanedName })
-            .eq("id", lead.id);
+          await updateLeadServer(lead.id, { name: prospectResult.cleanedName });
         }
 
-        await supabaseAdmin.from("lead_interactions").insert({
-          lead_id: lead.id,
+        await createLeadInteractionServer(lead.id, {
           channel: "system",
           direction: "inbound",
           message: `Prospecção: ${
@@ -87,17 +76,13 @@ export async function POST(req: NextRequest) {
 
       if (result.success) {
         qualification = result;
-        await supabaseAdmin
-          .from("leads")
-          .update({
-            score: result.score,
-            score_tier: result.tier,
-            pipeline_stage: "qualifying",
-          })
-          .eq("id", lead.id);
+        await updateLeadServer(lead.id, {
+          score: result.score,
+          score_tier: result.tier,
+          pipeline_stage: "qualifying",
+        });
 
-        await supabaseAdmin.from("lead_interactions").insert({
-          lead_id: lead.id,
+        await createLeadInteractionServer(lead.id, {
           channel: "system",
           direction: "inbound",
           message: `Qualificação automática: score ${result.score} (${result.tier}). ${result.reasoning}`,

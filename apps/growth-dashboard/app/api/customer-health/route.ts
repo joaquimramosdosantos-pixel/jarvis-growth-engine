@@ -1,7 +1,7 @@
 // app/api/customer-health/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { assessCustomerHealth } from "@jarvis/ai-core";
+import { getLeadsServer, getLeadInteractionsServer } from "@jarvis/platform-data-client";
 
 /**
  * Retorna a saúde de cada cliente convertido (pipeline_stage = "won"),
@@ -15,27 +15,17 @@ export async function GET(req: NextRequest) {
   const organizationId = searchParams.get("organizationId");
 
   try {
-    let query = supabaseAdmin
-      .from("leads")
-      .select("id, name, updated_at")
-      .eq("pipeline_stage", "won");
-    if (organizationId) query = query.eq("organization_id", organizationId);
+    const { leads: allLeads } = await getLeadsServer(organizationId);
+    const wonLeads = (allLeads || []).filter((l) => l.pipeline_stage === "won");
 
-    const { data: wonLeads, error: leadsError } = await query;
-    if (leadsError) throw leadsError;
-
-    if (!wonLeads || wonLeads.length === 0) {
+    if (wonLeads.length === 0) {
       return NextResponse.json({ customers: [] });
     }
 
     const customers = [];
 
     for (const lead of wonLeads) {
-      const { data: interactions } = await supabaseAdmin
-        .from("lead_interactions")
-        .select("created_at")
-        .eq("lead_id", lead.id)
-        .order("created_at", { ascending: false });
+      const { interactions } = await getLeadInteractionsServer(lead.id);
 
       const interactionCount = interactions?.length || 0;
       const lastInteractionDate = interactions?.[0]?.created_at

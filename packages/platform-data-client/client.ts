@@ -1,0 +1,65 @@
+// packages/platform-data-client/client.ts
+//
+// Cliente da Platform Data Layer para uso em componentes React (navegador)
+// dos apps da Jarvis Labs. Usa o token de sessão do usuário logado (pego
+// via supabase.auth.getSession() do próprio app) — nunca a chave de
+// serviço, que fica só no servidor.
+//
+// Reutilizável por qualquer módulo da plataforma (ver nota em server.ts).
+
+const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL || "http://localhost:3000";
+
+async function authedCall<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${CORE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      ...(init?.headers || {}),
+    },
+  });
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Data API error (${res.status})`);
+  return data as T;
+}
+
+// ── Perfil (organização ativa) ─────────────────────────
+
+export async function getMyProfile(accessToken: string) {
+  return authedCall<{ profile: { id: string; email: string; full_name: string | null; active_organization_id: string | null } }>(
+    "/api/data/profiles/me",
+    accessToken
+  );
+}
+
+// ── Leads ──────────────────────────────────────────────
+
+export async function getLeads(accessToken: string, organizationId?: string | null) {
+  const qs = organizationId ? `?organizationId=${organizationId}` : "";
+  return authedCall<{ leads: any[] }>(`/api/data/leads${qs}`, accessToken);
+}
+
+export async function updateLead(accessToken: string, id: string, patch: Record<string, unknown>) {
+  return authedCall<{ lead: any }>("/api/data/leads", accessToken, {
+    method: "PATCH",
+    body: JSON.stringify({ id, ...patch }),
+  });
+}
+
+// ── Interações de lead ─────────────────────────────────
+
+export async function getLeadInteractions(accessToken: string, leadId: string) {
+  return authedCall<{ interactions: any[] }>(`/api/data/leads/${leadId}/interactions`, accessToken);
+}
+
+// ── Campanhas ──────────────────────────────────────────
+
+export async function getCampaigns(accessToken: string, organizationId?: string | null) {
+  const qs = organizationId ? `?organizationId=${organizationId}` : "";
+  return authedCall<{ campaigns: any[] }>(`/api/data/campaigns${qs}`, accessToken);
+}
+
+export async function getCampaignCalendar(accessToken: string, campaignId: string) {
+  return authedCall<{ items: any[] }>(`/api/data/campaigns/${campaignId}/calendar`, accessToken);
+}

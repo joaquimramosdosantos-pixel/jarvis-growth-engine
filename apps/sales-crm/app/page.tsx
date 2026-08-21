@@ -2,7 +2,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { getMyProfile, getLeads } from "@jarvis/platform-data-client";
 import { Lead, PipelineStage } from "@/lib/types";
 import LeadCard from "@/components/LeadCard";
 import AppSwitcher from "@/components/AppSwitcher";
@@ -17,28 +19,40 @@ const STAGES: { key: PipelineStage; label: string }[] = [
   { key: "won", label: "Ganho" },
 ];
 
+const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL || "http://localhost:3000";
+
 export default function SalesCrmPage() {
+  const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
-      const { data, error } = await supabase
-        .from("leads")
-        .select("*")
-        .neq("pipeline_stage", "lost")
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        setError("Não foi possível carregar os leads. Verifique a configuração do Supabase.");
-      } else {
-        setLeads(data || []);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        router.push("/login");
+        return;
       }
-      setLoading(false);
+
+      try {
+        const { profile } = await getMyProfile(token);
+        if (!profile.active_organization_id) {
+          window.location.href = `${CORE_URL}/onboarding`;
+          return;
+        }
+
+        const { leads: data } = await getLeads(token, profile.active_organization_id);
+        setLeads((data || []).filter((l) => l.pipeline_stage !== "lost"));
+      } catch {
+        setError("Não foi possível carregar os leads. Verifique a configuração da Data API.");
+      } finally {
+        setLoading(false);
+      }
     }
     load();
-  }, []);
+  }, [router]);
 
   return (
     <div className="min-h-screen bg-bg">

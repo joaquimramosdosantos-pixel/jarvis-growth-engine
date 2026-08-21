@@ -5,10 +5,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { getMyProfile } from "@jarvis/platform-data-client";
 
 // URL do app jarvis-core — é lá que o usuário cria/gerencia organizações
 // desde a integração. Este app só consome `profiles.active_organization_id`
-// (mesmo banco de dados agora), nunca cria organização por conta própria.
+// via a Data API do Core, nunca cria organização por conta própria nem
+// consulta o Supabase diretamente.
 const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL || "http://localhost:3000";
 
 export default function OnboardingRedirectPage() {
@@ -17,26 +19,27 @@ export default function OnboardingRedirectPage() {
 
   useEffect(() => {
     async function check() {
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
         router.push("/login");
         return;
       }
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("active_organization_id")
-        .eq("id", userData.user.id)
-        .single();
-
-      if (profile?.active_organization_id) {
-        // Já tem organização ativa (criada no Jarvis Core) — segue pro dashboard
-        router.push("/");
-      } else {
-        // Sem organização ainda — precisa criar no Jarvis Core primeiro
-        setStatus("redirecting");
-        window.location.href = `${CORE_URL}/onboarding`;
+      try {
+        const { profile } = await getMyProfile(token);
+        if (profile.active_organization_id) {
+          // Já tem organização ativa (criada no Jarvis Core) — segue pro dashboard
+          router.push("/");
+          return;
+        }
+      } catch {
+        // segue para o redirecionamento abaixo mesmo se a checagem falhar
       }
+
+      // Sem organização ainda — precisa criar no Jarvis Core primeiro
+      setStatus("redirecting");
+      window.location.href = `${CORE_URL}/onboarding`;
     }
     check();
   }, [router]);

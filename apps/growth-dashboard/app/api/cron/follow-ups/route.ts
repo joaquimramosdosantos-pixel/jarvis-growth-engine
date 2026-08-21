@@ -1,7 +1,7 @@
 // app/api/cron/follow-ups/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { runFollowUpForLead, LeadForFollowUp } from "@jarvis/ai-core";
+import { getLeadsServer, getLeadInteractionsServer, createLeadInteractionServer } from "@jarvis/platform-data-client";
 
 /**
  * Endpoint pensado para ser chamado 1x por dia por um scheduler externo
@@ -20,17 +20,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    // 1. Busca leads ativos (não ganhos, não perdidos)
-    const { data: leads, error: leadsError } = await supabaseAdmin
-      .from("leads")
-      .select("id, name, email, phone, pipeline_stage, score_tier")
-      .not("pipeline_stage", "in", "(won,lost)");
+    // 1. Busca leads ativos (não ganhos, não perdidos) — em todas as
+    //    organizações, já que o cron roda para o sistema inteiro
+    const { leads: allLeads } = await getLeadsServer(null);
+    const leads = (allLeads || []).filter(
+      (l) => l.pipeline_stage !== "won" && l.pipeline_stage !== "lost"
+    );
 
-    if (leadsError) {
-      return NextResponse.json({ error: leadsError.message }, { status: 500 });
-    }
-
-    if (!leads || leads.length === 0) {
+    if (leads.length === 0) {
       return NextResponse.json({ processed: 0, followUpsSent: 0 });
     }
 
@@ -39,13 +36,8 @@ export async function GET(req: NextRequest) {
     let followUpsSent = 0;
 
     for (const lead of leads) {
-      const { data: lastInteraction } = await supabaseAdmin
-        .from("lead_interactions")
-        .select("created_at")
-        .eq("lead_id", lead.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const { interactions } = await getLeadInteractionsServer(lead.id);
+      const lastInteraction = interactions?.[0];
 
       const referenceDate = lastInteraction?.created_at
         ? new Date(lastInteraction.created_at)
@@ -73,8 +65,7 @@ export async function GET(req: NextRequest) {
 
         // Registra a interação (mesmo quando o canal é "email" e o envio
         // real ainda depende de um provedor externo não configurado)
-        await supabaseAdmin.from("lead_interactions").insert({
-          lead_id: lead.id,
+        await createLeadInteractionServer(lead.id, {
           channel: followUpResult.channel === "whatsapp" ? "whatsapp" : "email",
           direction: "outbound",
           message: followUpResult.message,
