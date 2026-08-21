@@ -1,7 +1,7 @@
 // app/api/ads/[campaignId]/optimize/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { optimizeCampaign } from "@jarvis/ai-core";
+import { createAgentLogServer } from "@jarvis/platform-data-client";
 
 export async function POST(
   req: NextRequest,
@@ -14,7 +14,7 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: 502 });
     }
 
-    await supabaseAdmin.from("agent_logs").insert({
+    await createAgentLogServer({
       agent_role: "traffic-manager",
       event: "ad_campaign_optimized",
       metadata: {

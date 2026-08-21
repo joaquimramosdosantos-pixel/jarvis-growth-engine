@@ -65,6 +65,11 @@ export async function getLeadsServer(organizationId?: string | null, phone?: str
   return serviceCall<{ leads: any[] }>(`/api/data/leads${qs}`);
 }
 
+export async function getLeadByIdServer(id: string) {
+  const { leads } = await serviceCall<{ leads: any[] }>(`/api/data/leads?id=${id}`);
+  return leads[0] || null;
+}
+
 // ── Interações de lead ─────────────────────────────────
 
 export async function createLeadInteractionServer(

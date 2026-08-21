@@ -2,10 +2,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Sparkles, Send, Loader2, CheckCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { getCampaignById, getCampaignCalendar } from "@jarvis/platform-data-client";
 import { Campaign, ContentCalendarItem } from "@/lib/types";
 
 const STATUS_LABELS: Record<ContentCalendarItem["status"], string> = {
@@ -26,6 +27,7 @@ const STATUS_COLORS: Record<ContentCalendarItem["status"], string> = {
 
 export default function CampaignDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const campaignId = params.id as string;
 
   const [campaign, setCampaign] = useState<Campaign | null>(null);
@@ -33,28 +35,35 @@ export default function CampaignDetailPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
 
-  async function loadData() {
-    const { data: campaignData } = await supabase
-      .from("campaigns")
-      .select("*")
-      .eq("id", campaignId)
-      .single();
-    setCampaign(campaignData);
+  async function loadData(token: string) {
+    try {
+      const campaignData = await getCampaignById(token, campaignId);
+      setCampaign(campaignData);
 
-    const { data: itemsData } = await supabase
-      .from("content_calendar")
-      .select("*")
-      .eq("campaign_id", campaignId)
-      .order("scheduled_date", { ascending: true });
-    setItems(itemsData || []);
-
-    setLoading(false);
+      const { items: itemsData } = await getCampaignCalendar(token, campaignId);
+      setItems(itemsData || []);
+    } catch {
+      setCampaign(null);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
-    if (campaignId) loadData();
-  }, [campaignId]);
+    async function init() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        router.push("/login");
+        return;
+      }
+      setAccessToken(token);
+      if (campaignId) await loadData(token);
+    }
+    init();
+  }, [campaignId, router]);
 
   async function handleGenerateText(itemId: string) {
     setActionLoading(itemId + "-generate");
@@ -65,7 +74,7 @@ export default function CampaignDetailPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      await loadData();
+      if (accessToken) await loadData(accessToken);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao gerar texto");
     } finally {
@@ -82,7 +91,7 @@ export default function CampaignDetailPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      await loadData();
+      if (accessToken) await loadData(accessToken);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao publicar");
     } finally {

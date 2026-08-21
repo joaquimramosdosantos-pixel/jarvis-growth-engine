@@ -40,6 +40,11 @@ export async function getLeads(accessToken: string, organizationId?: string | nu
   return authedCall<{ leads: any[] }>(`/api/data/leads${qs}`, accessToken);
 }
 
+export async function getLeadById(accessToken: string, id: string) {
+  const { leads } = await authedCall<{ leads: any[] }>(`/api/data/leads?id=${id}`, accessToken);
+  return leads[0] || null;
+}
+
 export async function updateLead(accessToken: string, id: string, patch: Record<string, unknown>) {
   return authedCall<{ lead: any }>("/api/data/leads", accessToken, {
     method: "PATCH",
@@ -58,6 +63,11 @@ export async function getLeadInteractions(accessToken: string, leadId: string) {
 export async function getCampaigns(accessToken: string, organizationId?: string | null) {
   const qs = organizationId ? `?organizationId=${organizationId}` : "";
   return authedCall<{ campaigns: any[] }>(`/api/data/campaigns${qs}`, accessToken);
+}
+
+export async function getCampaignById(accessToken: string, id: string) {
+  const { campaigns } = await authedCall<{ campaigns: any[] }>(`/api/data/campaigns?id=${id}`, accessToken);
+  return campaigns[0] || null;
 }
 
 export async function getCampaignCalendar(accessToken: string, campaignId: string) {

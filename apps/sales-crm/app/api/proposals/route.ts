@@ -1,7 +1,12 @@
 // app/api/proposals/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { generateProposal, createPaymentLink, notifyN8n } from "@jarvis/ai-core";
+import {
+  getLeadByIdServer,
+  createProposalServer,
+  updateLeadServer,
+  createLeadInteractionServer,
+} from "@jarvis/platform-data-client";
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,13 +21,8 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Busca dados do lead
-    const { data: lead, error: leadError } = await supabaseAdmin
-      .from("leads")
-      .select("*")
-      .eq("id", leadId)
-      .single();
-
-    if (leadError || !lead) {
+    const lead = await getLeadByIdServer(leadId);
+    if (!lead) {
       return NextResponse.json({ error: "Lead não encontrado" }, { status: 404 });
     }
 
@@ -45,31 +45,18 @@ export async function POST(req: NextRequest) {
     });
 
     // 4. Salva a proposta no banco
-    const { data: proposal, error: insertError } = await supabaseAdmin
-      .from("proposals")
-      .insert({
-        lead_id: leadId,
-        plan_name: planName,
-        price,
-        payment_link: paymentResult.success ? paymentResult.url : null,
-        status: "draft",
-      })
-      .select()
-      .single();
-
-    if (insertError) {
-      return NextResponse.json({ error: insertError.message }, { status: 500 });
-    }
+    const { proposal } = await createProposalServer(leadId, {
+      plan_name: planName,
+      price,
+      payment_link: paymentResult.success ? paymentResult.url : null,
+      status: "draft",
+    });
 
     // 5. Atualiza o estágio do lead no pipeline
-    await supabaseAdmin
-      .from("leads")
-      .update({ pipeline_stage: "proposal" })
-      .eq("id", leadId);
+    await updateLeadServer(leadId, { pipeline_stage: "proposal" });
 
     // 6. Registra a interação
-    await supabaseAdmin.from("lead_interactions").insert({
-      lead_id: leadId,
+    await createLeadInteractionServer(leadId, {
       channel: "system",
       direction: "outbound",
       message: `Proposta gerada: ${planName} — R$ ${price}`,

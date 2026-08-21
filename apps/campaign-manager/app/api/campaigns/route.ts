@@ -1,7 +1,11 @@
 // app/api/campaigns/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { generateCalendar } from "@jarvis/ai-core";
+import {
+  createCampaignServer,
+  createContentCalendarItemsServer,
+  getCampaignsServer,
+} from "@jarvis/platform-data-client";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,26 +19,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Cria a campanha
-    const { data: campaign, error: campaignError } = await supabaseAdmin
-      .from("campaigns")
-      .insert({
-        organization_id: organizationId || null,
-        name,
-        objective: objective || null,
-        channels,
-        budget: budget || 0,
-        status: "draft",
-      })
-      .select()
-      .single();
-
-    if (campaignError || !campaign) {
-      return NextResponse.json(
-        { error: campaignError?.message || "Erro ao criar campanha" },
-        { status: 500 }
-      );
-    }
+    // 1. Cria a campanha (via Data API, não mais Supabase direto)
+    const { campaign } = await createCampaignServer({
+      organizationId: organizationId || null,
+      name,
+      objective: objective || null,
+      channels,
+      budget: budget || 0,
+      status: "draft",
+    });
 
     // 2. Gera calendário inicial de conteúdo (best-effort, opcional)
     let calendarCreated = 0;
@@ -62,14 +55,11 @@ export async function POST(req: NextRequest) {
           };
         });
 
-        const { error: insertError } = await supabaseAdmin
-          .from("content_calendar")
-          .insert(rows);
-
-        if (!insertError) {
-          calendarCreated = rows.length;
-        } else {
-          calendarError = insertError.message;
+        try {
+          const { items } = await createContentCalendarItemsServer(rows);
+          calendarCreated = items?.length || 0;
+        } catch (err) {
+          calendarError = err instanceof Error ? err.message : "Erro ao criar calendário";
         }
       } else {
         calendarError = calendarResult.error || null;
@@ -94,20 +84,13 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const organizationId = searchParams.get("organizationId");
 
-  let query = supabaseAdmin
-    .from("campaigns")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (organizationId) {
-    query = query.eq("organization_id", organizationId);
+  try {
+    const { campaigns } = await getCampaignsServer(organizationId);
+    return NextResponse.json({ campaigns });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Erro inesperado" },
+      { status: 500 }
+    );
   }
-
-  const { data, error } = await query;
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  return NextResponse.json({ campaigns: data });
 }

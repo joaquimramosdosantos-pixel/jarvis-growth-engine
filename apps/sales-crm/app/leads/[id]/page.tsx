@@ -2,10 +2,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Sparkles, Loader2, Copy, Check } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { getLeadById, getLeadInteractions } from "@jarvis/platform-data-client";
 import { Lead, LeadInteraction, Proposal } from "@/lib/types";
 
 const PLANS = [
@@ -16,6 +17,7 @@ const PLANS = [
 
 export default function LeadDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const leadId = params.id as string;
 
   const [lead, setLead] = useState<Lead | null>(null);
@@ -32,24 +34,27 @@ export default function LeadDetailPage() {
 
   useEffect(() => {
     async function load() {
-      const { data: leadData } = await supabase
-        .from("leads")
-        .select("*")
-        .eq("id", leadId)
-        .single();
-      setLead(leadData);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        router.push("/login");
+        return;
+      }
 
-      const { data: interactionData } = await supabase
-        .from("lead_interactions")
-        .select("*")
-        .eq("lead_id", leadId)
-        .order("created_at", { ascending: false });
-      setInteractions(interactionData || []);
+      try {
+        const leadData = await getLeadById(token, leadId);
+        setLead(leadData);
 
-      setLoading(false);
+        const { interactions: interactionData } = await getLeadInteractions(token, leadId);
+        setInteractions(interactionData || []);
+      } catch {
+        setLead(null);
+      } finally {
+        setLoading(false);
+      }
     }
     if (leadId) load();
-  }, [leadId]);
+  }, [leadId, router]);
 
   async function handleGenerateProposal() {
     setGenerating(true);

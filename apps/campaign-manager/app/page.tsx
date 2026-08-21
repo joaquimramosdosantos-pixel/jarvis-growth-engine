@@ -2,18 +2,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, Loader2, Sparkles } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { getMyProfile, getCampaigns } from "@jarvis/platform-data-client";
 import { Campaign } from "@/lib/types";
 import AppSwitcher from "@/components/AppSwitcher";
 
 const CHANNEL_OPTIONS = ["instagram", "facebook", "email", "blog", "whatsapp"];
+const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL || "http://localhost:3000";
 
 export default function CampaignManagerPage() {
+  const router = useRouter();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [objective, setObjective] = useState("");
@@ -25,18 +31,36 @@ export default function CampaignManagerPage() {
   const [error, setError] = useState<string | null>(null);
   const [adsResult, setAdsResult] = useState<string | null>(null);
 
-  async function loadCampaigns() {
-    const { data } = await supabase
-      .from("campaigns")
-      .select("*")
-      .order("created_at", { ascending: false });
+  async function loadCampaigns(token: string, orgId: string | null) {
+    const { campaigns: data } = await getCampaigns(token, orgId);
     setCampaigns(data || []);
     setLoading(false);
   }
 
   useEffect(() => {
-    loadCampaigns();
-  }, []);
+    async function init() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        router.push("/login");
+        return;
+      }
+      setAccessToken(token);
+
+      try {
+        const { profile } = await getMyProfile(token);
+        if (!profile.active_organization_id) {
+          window.location.href = `${CORE_URL}/onboarding`;
+          return;
+        }
+        setOrganizationId(profile.active_organization_id);
+        await loadCampaigns(token, profile.active_organization_id);
+      } catch {
+        setLoading(false);
+      }
+    }
+    init();
+  }, [router]);
 
   function toggleChannel(channel: string) {
     setChannels((prev) =>
@@ -54,6 +78,7 @@ export default function CampaignManagerPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          organizationId,
           name,
           objective,
           channels,
@@ -94,7 +119,7 @@ export default function CampaignManagerPage() {
       setName("");
       setObjective("");
       setBudget("");
-      await loadCampaigns();
+      if (accessToken) await loadCampaigns(accessToken, organizationId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
     } finally {

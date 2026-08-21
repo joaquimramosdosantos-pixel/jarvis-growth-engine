@@ -1,7 +1,7 @@
 // app/api/ads/create/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { planAndCreateAdCampaign } from "@jarvis/ai-core";
+import { createAgentLogServer } from "@jarvis/platform-data-client";
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
 
     // Registra o plano/campanha vinculado à campanha interna, se informada
     if (campaignId) {
-      await supabaseAdmin.from("agent_logs").insert({
+      await createAgentLogServer({
         agent_role: "traffic-manager",
         event: "ad_campaign_created",
         metadata: {

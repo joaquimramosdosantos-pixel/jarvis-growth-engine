@@ -1,7 +1,7 @@
 // app/api/engagement/[postId]/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/server";
 import { triageComments, sendAutoReplies } from "@jarvis/ai-core";
+import { createAgentLogServer } from "@jarvis/platform-data-client";
 
 /**
  * GET: apenas triagem (sem responder) — útil para revisar antes de enviar.
@@ -33,7 +33,7 @@ export async function POST(
 
     const replyResults = await sendAutoReplies(triageResult.triaged);
 
-    await supabaseAdmin.from("agent_logs").insert({
+    await createAgentLogServer({
       agent_role: "social-media-agent",
       event: "comments_triaged_and_replied",
       metadata: {
