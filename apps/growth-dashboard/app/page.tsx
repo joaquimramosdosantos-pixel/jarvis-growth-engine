@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Users, Target, DollarSign, TrendingUp } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { Lead } from "@/lib/types";
@@ -23,12 +24,40 @@ interface RealMetrics {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [metrics, setMetrics] = useState<RealMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
+    async function checkAuthAndOrg() {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) {
+        router.push("/login");
+        return;
+      }
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("active_organization_id")
+        .eq("id", userData.user.id)
+        .single();
+
+      if (!profile?.active_organization_id) {
+        router.push("/onboarding");
+        return;
+      }
+
+      setCheckingAuth(false);
+    }
+    checkAuthAndOrg();
+  }, [router]);
+
+  useEffect(() => {
+    if (checkingAuth) return;
+
     async function loadLeads() {
       try {
         const { data, error } = await supabase
@@ -57,7 +86,7 @@ export default function DashboardPage() {
 
     loadLeads();
     loadMetrics();
-  }, []);
+  }, [checkingAuth]);
 
   const qualifiedLeads = leads.filter((l) =>
     ["qualified", "demo", "proposal", "negotiation", "won"].includes(l.pipeline_stage)
@@ -68,6 +97,14 @@ export default function DashboardPage() {
     : leads.length
     ? Math.round((wonDeals / leads.length) * 100)
     : 0;
+
+  if (checkingAuth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bg">
+        <p className="text-sm text-muted">Verificando organização...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-bg">

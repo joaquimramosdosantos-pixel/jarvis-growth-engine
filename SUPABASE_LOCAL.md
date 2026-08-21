@@ -1,5 +1,12 @@
 # 🐳 Supabase Local (Docker) — Sem Precisar de Conta na Nuvem
 
+> ⚠️ **Desatualizado após a integração com o `jarvis-core`** (este repositório
+> não tem mais banco/identidade próprios — ver `supabase/migrations/README.md`).
+> O fluxo abaixo (seed com 5 leads de demonstração) foi escrito para a versão
+> anterior, standalone, e precisa ser revisado antes de usar. Se você usa
+> Supabase na nuvem (não local), esse aviso não te afeta — siga
+> `docs/MVP_COMPLETE.md` ou `DEPLOY_COMPLETE.md` normalmente.
+
 Para testar localmente, você **não precisa** criar um projeto no
 supabase.com. O Supabase CLI sobe uma cópia completa (Postgres + Auth +
 Storage + Studio) rodando em containers Docker na sua máquina.

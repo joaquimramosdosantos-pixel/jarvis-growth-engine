@@ -6,7 +6,7 @@ import { prospectLead, qualifyLead, notifyN8n } from "@jarvis/ai-core";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, email, phone, company, role, message, source, company_id } = body;
+    const { name, email, phone, company, role, message, source, organization_id } = body;
 
     if (!email && !phone) {
       return NextResponse.json(
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     const { data: lead, error: insertError } = await supabaseAdmin
       .from("leads")
       .insert({
-        company_id: company_id || null,
+        organization_id: organization_id || null,
         name: name || null,
         email: email || null,
         phone: phone || null,

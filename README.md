@@ -4,6 +4,19 @@
 
 Executa todo o ciclo de crescimento: **atração → captação → qualificação → proposta → venda → follow-up → retenção**.
 
+> ⚠️ **Integrado ao `jarvis-core`** desde [data desta migração]: este
+> repositório não tem mais banco de dados/identidade próprios
+> (`companies`/`profiles` foram removidos). Roda no mesmo projeto Supabase
+> do `jarvis-core`, usando `organizations`/`memberships` de lá. Ver
+> `supabase/migrations/README.md` para a ordem correta de setup, e
+> `docs/INTEGRATION_NOTES.md` (no repositório `jarvis-core`) para o
+> racional completo dessa decisão.
+>
+> Login e cadastro continuam existindo aqui (`/login`), mas **criar uma
+> organização não** — isso agora só acontece no app `jarvis-core`
+> (`NEXT_PUBLIC_CORE_URL`). Se o usuário logar aqui sem organização ativa,
+> é redirecionado automaticamente para lá.
+
 ---
 
 ## 🏗️ Estrutura

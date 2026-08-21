@@ -5,7 +5,7 @@ import { analyzeMetrics } from "@jarvis/ai-core";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const companyId = searchParams.get("companyId");
+  const organizationId = searchParams.get("organizationId");
   const days = Number(searchParams.get("days") || 30);
 
   const sinceDate = new Date();
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       .from("leads")
       .select("id, pipeline_stage, created_at")
       .gte("created_at", sinceIso);
-    if (companyId) leadsQuery = leadsQuery.eq("company_id", companyId);
+    if (organizationId) leadsQuery = leadsQuery.eq("organization_id", organizationId);
     const { data: leads, error: leadsError } = await leadsQuery;
     if (leadsError) throw leadsError;
 
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
 
     // 3. Investimento em campanhas do período (spend)
     let campaignsQuery = supabaseAdmin.from("campaigns").select("id");
-    if (companyId) campaignsQuery = campaignsQuery.eq("company_id", companyId);
+    if (organizationId) campaignsQuery = campaignsQuery.eq("organization_id", organizationId);
     const { data: campaigns } = await campaignsQuery;
     const campaignIds = campaigns?.map((c) => c.id) || [];
 

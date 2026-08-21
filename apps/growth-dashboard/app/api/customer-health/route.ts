@@ -12,14 +12,14 @@ import { assessCustomerHealth } from "@jarvis/ai-core";
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const companyId = searchParams.get("companyId");
+  const organizationId = searchParams.get("organizationId");
 
   try {
     let query = supabaseAdmin
       .from("leads")
       .select("id, name, updated_at")
       .eq("pipeline_stage", "won");
-    if (companyId) query = query.eq("company_id", companyId);
+    if (organizationId) query = query.eq("organization_id", organizationId);
 
     const { data: wonLeads, error: leadsError } = await query;
     if (leadsError) throw leadsError;

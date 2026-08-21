@@ -6,7 +6,7 @@ import { generateCalendar } from "@jarvis/ai-core";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { companyId, name, objective, channels, budget, generateInitialCalendar } = body;
+    const { organizationId, name, objective, channels, budget, generateInitialCalendar } = body;
 
     if (!name || !channels?.length) {
       return NextResponse.json(
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     const { data: campaign, error: campaignError } = await supabaseAdmin
       .from("campaigns")
       .insert({
-        company_id: companyId || null,
+        organization_id: organizationId || null,
         name,
         objective: objective || null,
         channels,
@@ -92,15 +92,15 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const companyId = searchParams.get("companyId");
+  const organizationId = searchParams.get("organizationId");
 
   let query = supabaseAdmin
     .from("campaigns")
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (companyId) {
-    query = query.eq("company_id", companyId);
+  if (organizationId) {
+    query = query.eq("organization_id", organizationId);
   }
 
   const { data, error } = await query;
