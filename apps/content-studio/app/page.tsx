@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Sparkles, Loader2, Copy, Check, Image as ImageIcon, Video } from "lucide-react";
 import AppSwitcher from "@/components/AppSwitcher";
+import CarouselGenerator from "@/components/CarouselGenerator";
 
 const CHANNELS = [
   { value: "instagram", label: "Instagram" },
@@ -22,6 +23,7 @@ const FORMATS = [
 ];
 
 export default function ContentStudioPage() {
+  const [mode, setMode] = useState<"single" | "carousel">("single");
   const [channel, setChannel] = useState("instagram");
   const [format, setFormat] = useState("post");
   const [topic, setTopic] = useState("");
@@ -152,6 +154,33 @@ export default function ContentStudioPage() {
       </div>
 
       <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setMode("single")}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+              mode === "single"
+                ? "bg-primary text-white"
+                : "border border-border text-muted hover:text-white"
+            }`}
+          >
+            Peça única
+          </button>
+          <button
+            onClick={() => setMode("carousel")}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+              mode === "carousel"
+                ? "bg-primary text-white"
+                : "border border-border text-muted hover:text-white"
+            }`}
+          >
+            Carrossel
+          </button>
+        </div>
+
+        {mode === "carousel" ? (
+          <CarouselGenerator />
+        ) : (
+        <>
         <div className="rounded-xl border border-border bg-surface p-5 space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -316,6 +345,8 @@ export default function ContentStudioPage() {
               />
             )}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

@@ -19,3 +19,4 @@ export * from "./manage-engagement";
 export * from "./n8n-client";
 export * from "./image-generation";
 export * from "./video-generation";
+export * from "./generate-carousel";
