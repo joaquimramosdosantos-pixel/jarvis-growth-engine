@@ -4,6 +4,13 @@
 
 Executa todo o ciclo de crescimento: **atração → captação → qualificação → proposta → venda → follow-up → retenção**.
 
+> ⚠️ **CPU sem suporte a AVX (ex: Intel Core 2 Duo, anterior a ~2011)**:
+> os 4 apps já vêm configurados com `.babelrc` + `swcMinify: false` para
+> evitar o compilador SWC (binário nativo que exige AVX e trava com o
+> erro Windows `3221226505` / `STATUS_STACK_BUFFER_OVERRUN` em CPUs sem
+> esse recurso). Se você reinstalar do zero (`Remove-Item` + novo
+> `npm install`), essa configuração já vem pronta — não precisa refazer.
+
 > ⚠️ **Integrado ao `jarvis-core`** desde [data desta migração]: este
 > repositório não tem mais banco de dados/identidade próprios
 > (`companies`/`profiles` foram removidos). Roda no mesmo projeto Supabase
