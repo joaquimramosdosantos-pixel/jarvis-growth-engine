@@ -154,3 +154,17 @@ export async function createAgentLogServer(input: Record<string, unknown>) {
     body: JSON.stringify(input),
   });
 }
+
+// ── Armazenamento de imagens (necessário para publicação real —
+// APIs externas como a Meta Graph API exigem URL pública, não base64) ──
+
+export async function uploadImageServer(
+  imageBase64: string,
+  mimeType: string,
+  filename?: string
+) {
+  return serviceCall<{ url: string; path: string }>("/api/data/storage/upload", {
+    method: "POST",
+    body: JSON.stringify({ imageBase64, mimeType, filename }),
+  });
+}

@@ -152,3 +152,169 @@ async function publishToInstagram(
     };
   }
 }
+
+// ─────────────────────────────────────────────
+// CARROSSEL — fluxo de publicação diferente de post único: cada imagem
+// vira um "item" de carrossel primeiro, depois um container-pai agrupa
+// todos os itens, e só então é publicado.
+// ─────────────────────────────────────────────
+
+export interface PublishCarouselInput {
+  imageUrls: string[]; // URLs públicas (não base64) — mínimo 2, máximo 10 (limite da API)
+  caption: string;
+}
+
+export async function publishCarouselToInstagram(
+  input: PublishCarouselInput
+): Promise<PublishContentResult> {
+  const igUserId = process.env.META_BUSINESS_ACCOUNT_ID;
+  const accessToken = process.env.META_ACCESS_TOKEN;
+
+  if (!igUserId || !accessToken) {
+    return {
+      success: false,
+      error: "META_BUSINESS_ACCOUNT_ID ou META_ACCESS_TOKEN não configurados",
+    };
+  }
+
+  if (input.imageUrls.length < 2) {
+    return { success: false, error: "Carrossel exige pelo menos 2 imagens" };
+  }
+  if (input.imageUrls.length > 10) {
+    return { success: false, error: "Carrossel aceita no máximo 10 imagens (limite da API do Instagram)" };
+  }
+
+  try {
+    // Etapa 1: cria um container de mídia PARA CADA imagem (is_carousel_item=true)
+    const childIds: string[] = [];
+
+    for (const imageUrl of input.imageUrls) {
+      const params = new URLSearchParams({
+        access_token: accessToken,
+        image_url: imageUrl,
+        is_carousel_item: "true",
+      });
+
+      const res = await fetch(`https://graph.facebook.com/v20.0/${igUserId}/media?${params.toString()}`, {
+        method: "POST",
+      });
+
+      if (!res.ok) {
+        const errorBody = await res.text();
+        return { success: false, error: `Instagram API error (item do carrossel): ${errorBody}` };
+      }
+
+      const data = await res.json();
+      childIds.push(data.id);
+    }
+
+    // Etapa 2: cria o container "pai" do carrossel, referenciando os itens
+    const carouselParams = new URLSearchParams({
+      access_token: accessToken,
+      media_type: "CAROUSEL",
+      children: childIds.join(","),
+      caption: input.caption,
+    });
+
+    const carouselRes = await fetch(
+      `https://graph.facebook.com/v20.0/${igUserId}/media?${carouselParams.toString()}`,
+      { method: "POST" }
+    );
+
+    if (!carouselRes.ok) {
+      const errorBody = await carouselRes.text();
+      return { success: false, error: `Instagram API error (container do carrossel): ${errorBody}` };
+    }
+
+    const carouselData = await carouselRes.json();
+    const carouselCreationId = carouselData.id;
+
+    // Etapa 3: publica o carrossel
+    const publishParams = new URLSearchParams({
+      access_token: accessToken,
+      creation_id: carouselCreationId,
+    });
+
+    const publishRes = await fetch(
+      `https://graph.facebook.com/v20.0/${igUserId}/media_publish?${publishParams.toString()}`,
+      { method: "POST" }
+    );
+
+    if (!publishRes.ok) {
+      const errorBody = await publishRes.text();
+      return { success: false, error: `Instagram API error (publicação do carrossel): ${errorBody}` };
+    }
+
+    const publishData = await publishRes.json();
+    return { success: true, externalId: publishData.id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao publicar carrossel no Instagram",
+    };
+  }
+}
+
+export async function publishCarouselToFacebook(
+  input: PublishCarouselInput
+): Promise<PublishContentResult> {
+  const pageId = process.env.META_BUSINESS_ACCOUNT_ID;
+  const accessToken = process.env.META_ACCESS_TOKEN;
+
+  if (!pageId || !accessToken) {
+    return {
+      success: false,
+      error: "META_BUSINESS_ACCOUNT_ID ou META_ACCESS_TOKEN não configurados",
+    };
+  }
+
+  try {
+    // Etapa 1: sobe cada foto sem publicar ainda (published=false), coletando o fbid de cada uma
+    const mediaFbids: string[] = [];
+
+    for (const imageUrl of input.imageUrls) {
+      const params = new URLSearchParams({
+        access_token: accessToken,
+        url: imageUrl,
+        published: "false",
+      });
+
+      const res = await fetch(`https://graph.facebook.com/v20.0/${pageId}/photos?${params.toString()}`, {
+        method: "POST",
+      });
+
+      if (!res.ok) {
+        const errorBody = await res.text();
+        return { success: false, error: `Facebook API error (upload de foto): ${errorBody}` };
+      }
+
+      const data = await res.json();
+      mediaFbids.push(data.id);
+    }
+
+    // Etapa 2: cria o post no feed, anexando todas as fotos já enviadas
+    const attachedMedia = mediaFbids.map((id) => ({ media_fbid: id }));
+    const feedParams = new URLSearchParams({
+      access_token: accessToken,
+      message: input.caption,
+      attached_media: JSON.stringify(attachedMedia),
+    });
+
+    const feedRes = await fetch(`https://graph.facebook.com/v20.0/${pageId}/feed?${feedParams.toString()}`, {
+      method: "POST",
+    });
+
+    if (!feedRes.ok) {
+      const errorBody = await feedRes.text();
+      return { success: false, error: `Facebook API error (publicação do álbum): ${errorBody}` };
+    }
+
+    const feedData = await feedRes.json();
+    return { success: true, externalId: feedData.id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao publicar carrossel no Facebook",
+    };
+  }
+}
