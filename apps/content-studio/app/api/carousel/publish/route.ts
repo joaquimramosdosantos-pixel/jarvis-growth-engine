@@ -1,12 +1,16 @@
 // app/api/carousel/publish/route.ts
-import { NextRequest, NextResponse } from "next/server";
-import { publishCarouselToInstagram, publishCarouselToFacebook } from "@jarvis/ai-core";
-import { uploadImageServer } from "@jarvis/platform-data-client";
+//
+// Execução DIRETA — sem consultar o Governance Engine. Usada em 2
+// situações: (1) internamente por /api/carousel/request-publish quando
+// a decisão já foi ALLOW; (2) pela tela de Aprovações, quando um item
+// da fila é aprovado manualmente (a decisão humana já aconteceu).
+//
+// Nunca chamar esta rota diretamente do formulário de geração — o
+// caminho correto para isso é /api/carousel/request-publish, que
+// consulta a política antes de executar.
 
-interface SlideImage {
-  slideNumber: number;
-  imageDataUri: string; // data:image/png;base64,....
-}
+import { NextRequest, NextResponse } from "next/server";
+import { executeCarouselPublish, SlideImage } from "@/lib/executeCarouselPublish";
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,62 +34,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Etapa 1: sobe cada imagem gerada para o Storage (Platform Data Layer),
-    // pegando a URL pública que a Meta Graph API exige
-    const imageUrls: string[] = [];
-    const uploadErrors: string[] = [];
+    const result = await executeCarouselPublish(channel, caption, slideImages);
 
-    for (const slide of slideImages.sort((a, b) => a.slideNumber - b.slideNumber)) {
-      const match = slide.imageDataUri.match(/^data:(image\/\w+);base64,(.+)$/);
-      if (!match) {
-        uploadErrors.push(`Slide ${slide.slideNumber}: formato de imagem inválido`);
-        continue;
-      }
-      const [, mimeType, base64] = match;
-
-      try {
-        const { url } = await uploadImageServer(
-          base64,
-          mimeType,
-          `carousel-slide-${slide.slideNumber}-${Date.now()}`
-        );
-        imageUrls.push(url);
-      } catch (err) {
-        uploadErrors.push(
-          `Slide ${slide.slideNumber}: ${err instanceof Error ? err.message : "erro ao subir imagem"}`
-        );
-      }
-    }
-
-    if (imageUrls.length < 2) {
+    if (!result.success) {
       return NextResponse.json(
-        {
-          error: "Não foi possível preparar imagens suficientes para o carrossel (mínimo 2)",
-          uploadErrors,
-        },
+        { error: result.error, uploadErrors: result.uploadErrors },
         { status: 502 }
       );
     }
 
-    // Etapa 2: publica de verdade no canal escolhido
-    const publishResult =
-      channel === "instagram"
-        ? await publishCarouselToInstagram({ imageUrls, caption })
-        : await publishCarouselToFacebook({ imageUrls, caption });
-
-    if (!publishResult.success) {
-      return NextResponse.json(
-        { error: publishResult.error, uploadErrors: uploadErrors.length ? uploadErrors : undefined },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      externalId: publishResult.externalId,
-      imagesPublished: imageUrls.length,
-      uploadErrors: uploadErrors.length ? uploadErrors : undefined,
-    });
+    return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Erro inesperado" },

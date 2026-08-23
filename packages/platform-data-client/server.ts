@@ -155,6 +155,44 @@ export async function createAgentLogServer(input: Record<string, unknown>) {
   });
 }
 
+// ── Governance Engine — ver AUTOMATION-ARCHITECTURE-REFERENCE.md ──
+// Nenhum módulo decide sozinho se pode executar uma ação automática.
+// Consulta o Core antes de qualquer publicação/ação material.
+
+export interface AutomationDecision {
+  decision: "ALLOW" | "REQUIRE_APPROVAL" | "DENY";
+  reason: string;
+  policyVersion: number | null;
+  riskLevel: string | null;
+  correlationId: string;
+}
+
+export async function getAutomationDecisionServer(
+  organizationId: string,
+  actionType: string,
+  context?: { amount?: number; channel?: string }
+): Promise<AutomationDecision> {
+  return serviceCall<AutomationDecision>("/api/data/automation-decision", {
+    method: "POST",
+    body: JSON.stringify({ organizationId, actionType, ...context }),
+  });
+}
+
+export async function createApprovalQueueItemServer(input: {
+  organizationId: string;
+  actionType: string;
+  payload: Record<string, unknown>;
+  reason?: string;
+  riskLevel?: string;
+  correlationId?: string;
+  expiresInHours?: number;
+}) {
+  return serviceCall<{ item: any }>("/api/data/approval-queue", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 // ── Armazenamento de imagens (necessário para publicação real —
 // APIs externas como a Meta Graph API exigem URL pública, não base64) ──
 

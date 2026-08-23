@@ -73,3 +73,38 @@ export async function getCampaignById(accessToken: string, id: string) {
 export async function getCampaignCalendar(accessToken: string, campaignId: string) {
   return authedCall<{ items: any[] }>(`/api/data/campaigns/${campaignId}/calendar`, accessToken);
 }
+
+// ── Fila de aprovação (Governance Engine) ──────────────────────
+
+export interface ApprovalQueueItem {
+  id: string;
+  action_type: string;
+  payload: Record<string, unknown>;
+  status: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export async function getApprovalQueue(
+  accessToken: string,
+  organizationId: string,
+  status?: string
+) {
+  const params = new URLSearchParams({ organizationId });
+  if (status) params.set("status", status);
+  return authedCall<{ items: ApprovalQueueItem[] }>(
+    `/api/data/approval-queue?${params.toString()}`,
+    accessToken
+  );
+}
+
+export async function updateApprovalQueueStatus(
+  accessToken: string,
+  id: string,
+  status: "approved" | "rejected" | "cancelled" | "executed"
+) {
+  return authedCall<{ item: ApprovalQueueItem }>(`/api/data/approval-queue/${id}`, accessToken, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}

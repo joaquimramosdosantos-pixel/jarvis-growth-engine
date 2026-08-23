@@ -1,8 +1,10 @@
 // components/CarouselGenerator.tsx
 "use client";
 
-import { useState } from "react";
-import { Sparkles, Loader2, Image as ImageIcon, Copy, Check, Send, CheckCircle2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Sparkles, Loader2, Image as ImageIcon, Copy, Check, CheckCircle2, Clock } from "lucide-react";
+import { supabase } from "@/lib/supabase/client";
+import { getMyProfile } from "@jarvis/platform-data-client";
 
 const CAROUSEL_CHANNELS = [
   { value: "instagram", label: "Instagram" },
@@ -29,10 +31,13 @@ interface CarouselResult {
 }
 
 interface PublishState {
-  success: boolean;
+  published: boolean;
+  held: boolean;
+  denied?: boolean;
   externalId?: string;
-  error?: string;
   imagesPublished?: number;
+  reason?: string;
+  error?: string;
 }
 
 export default function CarouselGenerator() {
@@ -41,7 +46,7 @@ export default function CarouselGenerator() {
   const [numSlides, setNumSlides] = useState(6);
   const [productContext, setProductContext] = useState("");
   const [targetAudience, setTargetAudience] = useState("");
-  const [autoPublish, setAutoPublish] = useState(false);
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
 
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +61,25 @@ export default function CarouselGenerator() {
   const [publishing, setPublishing] = useState(false);
   const [publishStage, setPublishStage] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<PublishState | null>(null);
+
+  // Organização ativa do usuário — necessária pra consultar a política
+  // de automação configurada no jarvis-core. Sem isso, o Governance
+  // Engine não sabe de quem é a regra a aplicar.
+  useEffect(() => {
+    async function loadOrg() {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) return;
+      try {
+        const { profile } = await getMyProfile(token);
+        setOrganizationId(profile.active_organization_id);
+      } catch {
+        // segue sem organização — a rota de publicação vai avisar que
+        // não é possível decidir sem ela
+      }
+    }
+    loadOrg();
+  }, []);
 
   async function handleGenerate() {
     setGenerating(true);
@@ -77,9 +101,12 @@ export default function CarouselGenerator() {
 
       setResult(data);
 
-      // Modo "automatizar tudo": gera as imagens e publica, sem esperar clique
-      if (autoPublish && AUTO_PUBLISH_CHANNELS.includes(channel) && data.slides?.length) {
-        await handleGenerateAllImagesAndPublish(data as CarouselResult);
+      // Não existe checkbox de "automatizar" — o sistema sempre gera as
+      // imagens e consulta a política de automação da organização. Quem
+      // decide se publica sozinho ou segura para aprovação é o
+      // Governance Engine (jarvis-core), não uma escolha manual aqui.
+      if (AUTO_PUBLISH_CHANNELS.includes(channel) && data.slides?.length) {
+        await handleGenerateAllImagesAndDecide(data as CarouselResult);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
@@ -132,10 +159,10 @@ export default function CarouselGenerator() {
     }
   }
 
-  /** Fluxo "automatizar tudo": gera cada imagem (sem depender de cliques),
-   * acumulando localmente (não confia em state assíncrono), e publica
-   * assim que todas estiverem prontas. */
-  async function handleGenerateAllImagesAndPublish(carousel: CarouselResult) {
+  /** Sempre roda depois de gerar o carrossel: gera cada imagem (sem
+   * depender de cliques), acumulando localmente, e então consulta o
+   * Governance Engine — nunca decide sozinho se publica. */
+  async function handleGenerateAllImagesAndDecide(carousel: CarouselResult) {
     if (!carousel.slides || !carousel.visualStyle || !carousel.caption) return;
 
     const generated: { slideNumber: number; imageDataUri: string }[] = [];
@@ -153,67 +180,55 @@ export default function CarouselGenerator() {
 
     if (generated.length < 2) {
       setPublishResult({
-        success: false,
-        error: "Não foi possível gerar imagens suficientes (mínimo 2) para publicar automaticamente.",
+        published: false,
+        held: false,
+        error: "Não foi possível gerar imagens suficientes (mínimo 2) para avaliar a publicação.",
       });
       return;
     }
 
-    await publishCarousel(generated, carousel.caption);
-  }
+    if (!organizationId) {
+      setPublishResult({
+        published: false,
+        held: false,
+        error: "Não foi possível identificar sua organização — a política de automação não pode ser consultada.",
+      });
+      return;
+    }
 
-  async function publishCarousel(
-    images: { slideNumber: number; imageDataUri: string }[],
-    caption: string
-  ) {
     setPublishing(true);
     setPublishResult(null);
-    setPublishStage("Enviando imagens e publicando...");
+    setPublishStage("Consultando política de automação...");
 
     try {
-      const res = await fetch("/api/carousel/publish", {
+      const res = await fetch("/api/carousel/request-publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel, caption, slideImages: images }),
+        body: JSON.stringify({
+          organizationId,
+          channel,
+          caption: carousel.caption,
+          slideImages: generated,
+          topic,
+        }),
       });
       const data = await res.json();
 
-      if (!res.ok) {
-        setPublishResult({ success: false, error: data.error || "Erro ao publicar" });
+      if (!res.ok && !data.held) {
+        setPublishResult({ published: false, held: false, error: data.error || data.reason || "Erro ao processar publicação" });
       } else {
-        setPublishResult({
-          success: true,
-          externalId: data.externalId,
-          imagesPublished: data.imagesPublished,
-        });
+        setPublishResult(data);
       }
     } catch (err) {
       setPublishResult({
-        success: false,
+        published: false,
+        held: false,
         error: err instanceof Error ? err.message : "Erro inesperado",
       });
     } finally {
       setPublishing(false);
       setPublishStage(null);
     }
-  }
-
-  /** Botão manual "Publicar agora" — usa as imagens já geradas na tela */
-  async function handleManualPublish() {
-    if (!result?.slides || !result.caption) return;
-    const images = result.slides
-      .filter((s) => slideImages[s.slideNumber])
-      .map((s) => ({ slideNumber: s.slideNumber, imageDataUri: slideImages[s.slideNumber] }));
-
-    if (images.length < 2) {
-      setPublishResult({
-        success: false,
-        error: "Gere pelo menos 2 imagens antes de publicar.",
-      });
-      return;
-    }
-
-    await publishCarousel(images, result.caption);
   }
 
   function handleCopyCaption() {
@@ -282,26 +297,13 @@ export default function CarouselGenerator() {
           />
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={autoPublish}
-            onChange={(e) => setAutoPublish(e.target.checked)}
-            disabled={!AUTO_PUBLISH_CHANNELS.includes(channel)}
-            className="h-4 w-4 rounded border-border accent-primary"
-          />
-          <span className={AUTO_PUBLISH_CHANNELS.includes(channel) ? "text-white/80" : "text-muted"}>
-            Automatizar tudo: gerar texto, imagens e publicar no {CAROUSEL_CHANNELS.find((c) => c.value === channel)?.label} automaticamente
-          </span>
-        </label>
-        {!AUTO_PUBLISH_CHANNELS.includes(channel) && (
+        {AUTO_PUBLISH_CHANNELS.includes(channel) ? (
           <p className="text-xs text-muted">
-            Publicação automática ainda não está disponível para LinkedIn — só Instagram e Facebook.
+            Depois de gerado, o sistema consulta a política de automação da sua organização (configurada no Jarvis Core) para decidir sozinho se publica direto ou se aguarda sua aprovação.
           </p>
-        )}
-        {autoPublish && AUTO_PUBLISH_CHANNELS.includes(channel) && (
-          <p className="text-xs text-amber-400">
-            ⚠️ Ao clicar em "Gerar carrossel", o post será publicado de verdade na sua conta {CAROUSEL_CHANNELS.find((c) => c.value === channel)?.label} assim que as imagens forem geradas — sem revisão antes.
+        ) : (
+          <p className="text-xs text-muted">
+            Publicação automática ainda não está disponível para LinkedIn — só Instagram e Facebook. O texto e a legenda são gerados normalmente.
           </p>
         )}
 
@@ -314,7 +316,7 @@ export default function CarouselGenerator() {
           {generating
             ? "Gerando carrossel com IA..."
             : publishing
-            ? publishStage || "Publicando..."
+            ? publishStage || "Processando..."
             : "Gerar carrossel"}
         </button>
 
@@ -323,19 +325,27 @@ export default function CarouselGenerator() {
         {publishResult && (
           <div
             className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
-              publishResult.success
+              publishResult.published
                 ? "border-green-500/30 bg-green-500/10 text-green-400"
+                : publishResult.held
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-400"
                 : "border-red-500/30 bg-red-500/10 text-red-400"
             }`}
           >
-            {publishResult.success ? (
+            {publishResult.published ? (
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : publishResult.held ? (
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
             ) : (
               <span className="mt-0.5">⚠️</span>
             )}
             <span>
-              {publishResult.success
-                ? `Publicado com sucesso! ${publishResult.imagesPublished} imagens no carrossel. ID: ${publishResult.externalId}`
+              {publishResult.published
+                ? `Publicado automaticamente! ${publishResult.imagesPublished} imagens no carrossel. ID: ${publishResult.externalId}`
+                : publishResult.held
+                ? `Aguardando sua aprovação — ${publishResult.reason} Veja em "Aprovações".`
+                : publishResult.denied
+                ? `Publicação bloqueada pela política: ${publishResult.reason}`
                 : publishResult.error}
             </span>
           </div>
@@ -431,17 +441,6 @@ export default function CarouselGenerator() {
                 </button>
               </div>
               <p className="mt-2 whitespace-pre-wrap text-sm text-white/90">{result.caption}</p>
-
-              {AUTO_PUBLISH_CHANNELS.includes(channel) && (
-                <button
-                  onClick={handleManualPublish}
-                  disabled={publishing || Object.keys(slideImages).length < 2}
-                  className="mt-3 flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-600/90 disabled:opacity-40"
-                >
-                  {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  {publishing ? publishStage || "Publicando..." : `Publicar agora no ${CAROUSEL_CHANNELS.find((c) => c.value === channel)?.label}`}
-                </button>
-              )}
             </div>
           )}
         </div>

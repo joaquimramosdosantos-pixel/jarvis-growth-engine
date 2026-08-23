@@ -147,6 +147,12 @@ export default function ContentStudioPage() {
               Gere conteúdo com IA — Content Strategist define o ângulo, Copywriter escreve o texto final
             </p>
           </div>
+          <a
+            href="/aprovacoes"
+            className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted hover:text-white"
+          >
+            Aprovações
+          </a>
         </div>
         <div className="mx-auto max-w-3xl px-6 pb-4">
           <AppSwitcher current="content-studio" />
