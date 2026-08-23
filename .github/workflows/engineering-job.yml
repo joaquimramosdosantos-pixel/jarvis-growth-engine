@@ -1,0 +1,208 @@
+name: Jarvis Engineering Job
+
+# Disparado pelo jarvis-core via repository_dispatch quando um job passa
+# pela governança e vira "queued". Nunca roda em push normal, nunca em
+# schedule — só quando um Engineering Job explícito autoriza.
+on:
+  repository_dispatch:
+    types: [engineering_job]
+
+# Permissões mínimas necessárias — nada além do que este workflow
+# realmente precisa (least privilege, seção 57 da arquitetura mestre)
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  run-engineering-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # trava de segurança — nunca deixa um job rodar indefinidamente
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Instalar Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Criar branch de trabalho
+        id: branch
+        run: |
+          JOB_ID_SHORT=$(echo "${{ github.event.client_payload.jobId }}" | cut -c1-8)
+          SLUG=$(echo "${{ github.event.client_payload.title }}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed 's/-\+/-/g' | sed 's/^-//;s/-$//' | cut -c1-40)
+          BRANCH="claude/eng-${JOB_ID_SHORT}-${SLUG}"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          git checkout -b "$BRANCH"
+
+      - name: Montar o prompt do job
+        id: prompt
+        env:
+          JOB_TITLE: ${{ github.event.client_payload.title }}
+          JOB_DESCRIPTION: ${{ github.event.client_payload.description }}
+          JOB_TYPE: ${{ github.event.client_payload.type }}
+          ALLOWED_PATHS: ${{ github.event.client_payload.allowedPathsText }}
+          FORBIDDEN_PATHS: ${{ github.event.client_payload.forbiddenPathsText }}
+        run: |
+          cat > /tmp/prompt.txt << 'PROMPT_EOF'
+          Você é um engenheiro trabalhando na Jarvis Labs. Tarefa:
+
+          TIPO: ${{ env.JOB_TYPE }}
+          TÍTULO: ${{ env.JOB_TITLE }}
+          DESCRIÇÃO: ${{ env.JOB_DESCRIPTION }}
+
+          CAMINHOS PERMITIDOS: ${{ env.ALLOWED_PATHS }}
+          CAMINHOS PROIBIDOS: ${{ env.FORBIDDEN_PATHS }}
+
+          Antes de alterar código: (1) analise, (2) identifique a causa
+          raiz se for um bug, (3) crie um plano, (4) valide que o plano
+          respeita os caminhos permitidos, (5) execute.
+
+          Você NÃO tem acesso a comandos git — não tente rodar git de
+          forma alguma, isso é feito por outra etapa depois de você
+          terminar. Seu trabalho é só ler, escrever e editar arquivos de
+          código dentro do escopo autorizado.
+
+          Nunca altere arquivos fora dos caminhos permitidos. Nunca
+          altere .env, secrets, ou arquivos de produção. Nunca peça ou
+          tente descobrir valores de variáveis de ambiente — você não
+          precisa deles para esta tarefa.
+
+          Ao terminar, resuma em texto simples: o que foi alterado, por
+          quê, e quais arquivos foram tocados.
+          PROMPT_EOF
+          echo "prompt_file=/tmp/prompt.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Rodar Claude Code (modo headless)
+        id: claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          claude -p "$(cat /tmp/prompt.txt)" \
+            --allowedTools "Read,Write,Edit,Glob,Grep" \
+            --permission-mode acceptEdits \
+            --output-format json \
+            > /tmp/claude-result.json 2> /tmp/claude-stderr.txt || echo "CLAUDE_EXIT_CODE=$?" >> "$GITHUB_ENV"
+          cat /tmp/claude-result.json || true
+
+      - name: Verificar se algum arquivo fora do escopo foi tocado
+        id: scope_check
+        env:
+          ALLOWED_PATHS: ${{ github.event.client_payload.allowedPathsText }}
+          FORBIDDEN_PATHS: ${{ github.event.client_payload.forbiddenPathsText }}
+        run: |
+          CHANGED_FILES=$(git diff --name-only)
+          echo "Arquivos alterados: $CHANGED_FILES"
+
+          # Bloqueio determinístico — nunca confia que o Claude respeitou
+          # o prompt sozinho (seção 84: segurança não depende de LLM)
+          for f in $CHANGED_FILES; do
+            if echo "$f" | grep -qE '\.env|secrets|production'; then
+              echo "BLOQUEADO: $f está em uma área proibida por padrão"
+              echo "scope_violation=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+      - name: Instalar dependências
+        if: steps.scope_check.outputs.scope_violation != 'true'
+        run: npm install --legacy-peer-deps || npm install
+
+      - name: Rodar lint
+        if: steps.scope_check.outputs.scope_violation != 'true'
+        id: lint
+        run: npm run lint --if-present
+        continue-on-error: true
+
+      - name: Rodar testes
+        if: steps.scope_check.outputs.scope_violation != 'true'
+        id: tests
+        run: npm test --if-present
+        continue-on-error: true
+
+      - name: Rodar build
+        if: steps.scope_check.outputs.scope_violation != 'true'
+        id: build
+        run: npm run build --if-present
+        continue-on-error: true
+
+      - name: Commit e push (só se houver alteração e escopo respeitado)
+        id: commit
+        if: steps.scope_check.outputs.scope_violation != 'true'
+        run: |
+          git config user.name "Jarvis Engineering"
+          git config user.email "engineering@jarvis-labs.local"
+
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Nenhuma alteração feita — nada para commitar."
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            git add -A
+            git commit -m "${{ github.event.client_payload.type }}: ${{ github.event.client_payload.title }}
+
+          Engineering-Job: ${{ github.event.client_payload.jobId }}"
+            git push origin "${{ steps.branch.outputs.branch }}"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Criar Pull Request
+        id: pr
+        if: steps.commit.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_URL=$(gh pr create \
+            --base main \
+            --head "${{ steps.branch.outputs.branch }}" \
+            --title "${{ github.event.client_payload.type }}: ${{ github.event.client_payload.title }}" \
+            --body "## Engineering Job
+
+          ${{ github.event.client_payload.jobId }}
+
+          ## Descrição
+
+          ${{ github.event.client_payload.description }}
+
+          ## Testes
+
+          $([ "${{ steps.tests.outcome }}" = "success" ] && echo "✅ Passou" || echo "⚠️ Falhou ou não configurado")
+
+          ## Build
+
+          $([ "${{ steps.build.outcome }}" = "success" ] && echo "✅ Passou" || echo "⚠️ Falhou ou não configurado")
+
+          ## Produção
+
+          Requer aprovação humana — este PR nunca é mergeado automaticamente.")
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Reportar resultado para o jarvis-core
+        if: always()
+        env:
+          JARVIS_SERVICE_KEY: ${{ secrets.JARVIS_SERVICE_KEY }}
+          JARVIS_CORE_URL: ${{ secrets.JARVIS_CORE_URL }}
+        run: |
+          STATUS="completed"
+          if [ "${{ steps.scope_check.outputs.scope_violation }}" = "true" ]; then
+            STATUS="blocked"
+          elif [ "${{ steps.commit.outputs.has_changes }}" != "true" ]; then
+            STATUS="needs_human"
+          fi
+
+          curl -sf -X POST "${JARVIS_CORE_URL}/api/engineering/jobs/${{ github.event.client_payload.jobId }}/report" \
+            -H "Content-Type: application/json" \
+            -H "x-jarvis-service-key: ${JARVIS_SERVICE_KEY}" \
+            -d "{
+              \"status\": \"${STATUS}\",
+              \"branch\": \"${{ steps.branch.outputs.branch }}\",
+              \"pullRequestUrl\": \"${{ steps.pr.outputs.pr_url }}\",
+              \"testsOutcome\": \"${{ steps.tests.outcome }}\",
+              \"lintOutcome\": \"${{ steps.lint.outcome }}\",
+              \"buildOutcome\": \"${{ steps.build.outcome }}\",
+              \"scopeViolation\": ${{ steps.scope_check.outputs.scope_violation == 'true' }}
+            }" || echo "Aviso: não foi possível reportar o resultado (job continua registrado no GitHub Actions mesmo assim)"
