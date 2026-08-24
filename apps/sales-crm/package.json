@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@babel/runtime": "^7.24.0",
     "@supabase/supabase-js": "^2.45.4",
     "@jarvis/ai-core": "*",
     "@jarvis/platform-data-client": "*",
