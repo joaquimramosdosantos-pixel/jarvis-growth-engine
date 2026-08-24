@@ -10,6 +10,7 @@ import {
   updateCampaignStatus,
   AdInsights,
 } from "./meta-ads-client";
+import { createTikTokAdCampaign } from "./tiktok-ads-client";
 
 export interface PlanAdCampaignInput {
   campaignName: string;
@@ -173,5 +174,80 @@ CPC controlado sugere "increase_budget". Caso contrário, "keep".`;
     reasoning: decision.reasoning,
     insights,
     actionApplied,
+  };
+}
+
+// ─────────────────────────────────────────────
+// TIKTOK — mesmo padrão da Meta: o Traffic Manager Agent escolhe
+// objetivo e orçamento, a campanha é criada sempre pausada.
+// ─────────────────────────────────────────────
+
+export interface PlanTikTokAdCampaignInput {
+  campaignName: string;
+  objective: string;
+  monthlyBudget: number;
+  targetAudience?: string;
+}
+
+export interface PlanTikTokAdCampaignResult {
+  success: boolean;
+  tiktokObjective?: "REACH" | "TRAFFIC" | "VIDEO_VIEWS" | "LEAD_GENERATION" | "ENGAGEMENT" | "CONVERSIONS";
+  dailyBudget?: number;
+  reasoning?: string;
+  tiktokCampaignId?: string;
+  error?: string;
+}
+
+export async function planAndCreateTikTokAdCampaign(
+  input: PlanTikTokAdCampaignInput
+): Promise<PlanTikTokAdCampaignResult> {
+  const taskDescription = `Defina os parâmetros de uma campanha de anúncios no TikTok Ads
+para o seguinte objetivo de negócio: "${input.objective}".
+
+Orçamento mensal disponível: R$ ${input.monthlyBudget.toFixed(2)}
+${input.targetAudience ? `Público-alvo: ${input.targetAudience}` : ""}
+
+Retorne SOMENTE um JSON válido (sem markdown, sem texto extra) no formato:
+{"tiktokObjective": "<REACH|TRAFFIC|VIDEO_VIEWS|LEAD_GENERATION|ENGAGEMENT|CONVERSIONS>", "dailyBudget": <número em reais>, "reasoning": "<justificativa curta em português>"}
+
+Escolha tiktokObjective com base no objetivo de negócio (ex: "gerar leads" = LEAD_GENERATION,
+"viralizar/alcance" = REACH, "visualizações de vídeo" = VIDEO_VIEWS).
+dailyBudget deve ser o orçamento mensal dividido por 30, arredondado. TikTok Ads exige
+orçamento diário mínimo de R$ 50 — se o cálculo der menos que isso, use R$ 50.`;
+
+  const planResult = await runAgent({
+    agent: TrafficManagerAgent,
+    taskDescription,
+    maxTokens: 250,
+  });
+
+  if (!planResult.success || !planResult.output) {
+    return { success: false, error: planResult.error || "Sem resposta do agente" };
+  }
+
+  let plan: { tiktokObjective: string; dailyBudget: number; reasoning: string };
+  try {
+    const cleaned = planResult.output.replace(/```json|```/g, "").trim();
+    plan = JSON.parse(cleaned);
+  } catch {
+    return {
+      success: false,
+      error: "Não foi possível interpretar a resposta do agente como JSON",
+    };
+  }
+
+  const campaignResult = await createTikTokAdCampaign({
+    name: input.campaignName,
+    objective: plan.tiktokObjective as PlanTikTokAdCampaignResult["tiktokObjective"],
+    dailyBudgetCents: Math.round(plan.dailyBudget * 100),
+  });
+
+  return {
+    success: true,
+    tiktokObjective: plan.tiktokObjective as PlanTikTokAdCampaignResult["tiktokObjective"],
+    dailyBudget: plan.dailyBudget,
+    reasoning: plan.reasoning,
+    tiktokCampaignId: campaignResult.success ? campaignResult.campaignId : undefined,
+    error: campaignResult.success ? undefined : campaignResult.error,
   };
 }

@@ -318,3 +318,94 @@ export async function publishCarouselToFacebook(
     };
   }
 }
+
+// ─────────────────────────────────────────────
+// TIKTOK — Content Posting API. Diferente da Meta: fluxo assíncrono
+// (init → status), e apps novos só conseguem postar como PRIVADO
+// (SELF_ONLY) até o app passar por auditoria do TikTok — não existe
+// jeito de contornar isso, é uma trava da própria plataforma.
+// ─────────────────────────────────────────────
+
+export interface PublishTikTokVideoInput {
+  videoUrl: string; // URL pública do vídeo (mesma exigência da Meta — não aceita base64)
+  caption: string;
+  privacyLevel?: "SELF_ONLY" | "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS";
+  // 'SELF_ONLY' é o único valor que funciona antes do app ser auditado —
+  // ver docs/TIKTOK_INTEGRATION.md. Não usar outro valor sem confirmar
+  // que o app já foi aprovado, ou a chamada falha.
+}
+
+export async function publishVideoToTikTok(
+  input: PublishTikTokVideoInput
+): Promise<PublishContentResult> {
+  const accessToken = process.env.TIKTOK_ACCESS_TOKEN;
+
+  if (!accessToken) {
+    return { success: false, error: "TIKTOK_ACCESS_TOKEN não configurado" };
+  }
+
+  const privacyLevel = input.privacyLevel || "SELF_ONLY";
+
+  try {
+    // Etapa 1: inicia a publicação (o TikTok processa o vídeo de forma
+    // assíncrona — essa chamada só agenda, não publica na hora)
+    const initRes = await fetch("https://open.tiktokapis.com/v2/post/publish/video/init/", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({
+        post_info: {
+          title: input.caption,
+          privacy_level: privacyLevel,
+          disable_duet: false,
+          disable_comment: false,
+          disable_stitch: false,
+        },
+        source_info: {
+          source: "PULL_FROM_URL",
+          video_url: input.videoUrl,
+        },
+      }),
+    });
+
+    if (!initRes.ok) {
+      const body = await initRes.text();
+      return { success: false, error: `TikTok API error (início da publicação): ${body}` };
+    }
+
+    const initData = await initRes.json();
+    const publishId = initData.data?.publish_id;
+
+    if (!publishId) {
+      return { success: false, error: `TikTok não retornou publish_id: ${JSON.stringify(initData)}` };
+    }
+
+    // Etapa 2: consulta o status (o processamento do vídeo pode levar
+    // alguns segundos a minutos — aqui só confirmamos que foi aceito
+    // para processamento, não esperamos terminar)
+    const statusRes = await fetch("https://open.tiktokapis.com/v2/post/publish/status/fetch/", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({ publish_id: publishId }),
+    });
+
+    const statusData = statusRes.ok ? await statusRes.json() : null;
+
+    return {
+      success: true,
+      externalId: publishId,
+      // status inicial normalmente é 'PROCESSING_UPLOAD' — não é garantia
+      // de que já está no ar, só que foi aceito
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao publicar vídeo no TikTok",
+    };
+  }
+}
