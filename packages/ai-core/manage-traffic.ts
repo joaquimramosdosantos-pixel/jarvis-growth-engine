@@ -9,8 +9,9 @@ import {
   getAdInsights,
   updateCampaignStatus,
   AdInsights,
+  CreateAdCampaignInput,
 } from "./meta-ads-client";
-import { createTikTokAdCampaign } from "./tiktok-ads-client";
+import { createTikTokAdCampaign, CreateTikTokAdCampaignInput } from "./tiktok-ads-client";
 
 export interface PlanAdCampaignInput {
   campaignName: string;
@@ -78,7 +79,7 @@ dailyBudget deve ser o orçamento mensal dividido por 30, arredondado.`;
   // ainda é retornado para o usuário revisar manualmente)
   const campaignResult = await createAdCampaign({
     name: input.campaignName,
-    objective: plan.metaObjective as PlanAdCampaignResult["metaObjective"],
+    objective: plan.metaObjective as CreateAdCampaignInput["objective"],
     dailyBudgetCents: Math.round(plan.dailyBudget * 100),
   });
 
@@ -238,7 +239,7 @@ orçamento diário mínimo de R$ 50 — se o cálculo der menos que isso, use R$
 
   const campaignResult = await createTikTokAdCampaign({
     name: input.campaignName,
-    objective: plan.tiktokObjective as PlanTikTokAdCampaignResult["tiktokObjective"],
+    objective: plan.tiktokObjective as CreateTikTokAdCampaignInput["objective"],
     dailyBudgetCents: Math.round(plan.dailyBudget * 100),
   });
 
