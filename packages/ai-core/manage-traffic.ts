@@ -12,12 +12,21 @@ import {
   CreateAdCampaignInput,
 } from "./meta-ads-client";
 import { createTikTokAdCampaign, CreateTikTokAdCampaignInput } from "./tiktok-ads-client";
+import {
+  evaluateTrafficGate,
+  externalActionsEnabled,
+  type GovernanceContext,
+  type TrafficGate,
+} from "./governance";
 
 export interface PlanAdCampaignInput {
   campaignName: string;
   objective: string; // objetivo de negócio em linguagem natural, ex: "gerar leads qualificados"
   monthlyBudget: number; // em reais
   targetAudience?: string;
+  governance?: GovernanceContext;
+  trafficGate?: TrafficGate;
+  simulatedPlan?: string;
 }
 
 export interface PlanAdCampaignResult {
@@ -31,13 +40,14 @@ export interface PlanAdCampaignResult {
   dailyBudget?: number;
   reasoning?: string;
   metaCampaignId?: string;
+  execution?: "simulated" | "blocked" | "created";
   error?: string;
 }
 
 /**
  * Pede ao Traffic Manager Agent para escolher o objetivo da Meta Ads (dentre os
  * suportados) e o orçamento diário mais adequado, dado um objetivo de negócio em
- * linguagem natural. Depois cria a campanha na Meta (em status PAUSED, por segurança).
+ * linguagem natural. Sem aprovação financeira e ações externas habilitadas, retorna só recomendação simulada.
  */
 export async function planAndCreateAdCampaign(
   input: PlanAdCampaignInput
@@ -58,10 +68,12 @@ dailyBudget deve ser o orçamento mensal dividido por 30, arredondado.`;
     agent: TrafficManagerAgent,
     taskDescription,
     maxTokens: 250,
+    governance: input.governance,
+    simulatedOutput: input.simulatedPlan,
   });
 
   if (!planResult.success || !planResult.output) {
-    return { success: false, error: planResult.error || "Sem resposta do agente" };
+    return { success: false, execution: "blocked", error: planResult.error || "Sem resposta do agente" };
   }
 
   let plan: { metaObjective: string; dailyBudget: number; reasoning: string };
@@ -75,8 +87,18 @@ dailyBudget deve ser o orçamento mensal dividido por 30, arredondado.`;
     };
   }
 
-  // Cria a campanha real na Meta (best-effort — se faltar credencial, o plano
-  // ainda é retornado para o usuário revisar manualmente)
+  const gate = evaluateTrafficGate(input.trafficGate);
+  if (gate.decision !== "allow" || !externalActionsEnabled()) {
+    return {
+      success: true,
+      metaObjective: plan.metaObjective as PlanAdCampaignResult["metaObjective"],
+      dailyBudget: plan.dailyBudget,
+      reasoning: plan.reasoning,
+      execution: gate.decision === "allow" ? "simulated" : "blocked",
+      error: gate.decision === "allow" ? undefined : `Campanha não criada: ${gate.reason}`,
+    };
+  }
+
   const campaignResult = await createAdCampaign({
     name: input.campaignName,
     objective: plan.metaObjective as CreateAdCampaignInput["objective"],
@@ -84,11 +106,12 @@ dailyBudget deve ser o orçamento mensal dividido por 30, arredondado.`;
   });
 
   return {
-    success: true,
+    success: campaignResult.success,
     metaObjective: plan.metaObjective as PlanAdCampaignResult["metaObjective"],
     dailyBudget: plan.dailyBudget,
     reasoning: plan.reasoning,
     metaCampaignId: campaignResult.success ? campaignResult.campaignId : undefined,
+    execution: campaignResult.success ? "created" : "blocked",
     error: campaignResult.success ? undefined : campaignResult.error,
   };
 }
@@ -99,19 +122,29 @@ export interface OptimizeCampaignResult {
   reasoning?: string;
   insights?: AdInsights;
   actionApplied?: boolean;
+  execution?: "simulated" | "blocked" | "applied";
   error?: string;
 }
 
 /**
  * Busca os insights reais da campanha na Meta e pede ao Traffic Manager Agent
- * para decidir a ação (manter, pausar, aumentar orçamento). A ação de pausar
- * é aplicada automaticamente; aumentar orçamento fica só como recomendação
+ * para decidir a ação (manter, pausar, aumentar orçamento). Pausar e aumentar orçamento ficam como recomendação sem aprovação financeira;
  * (decisão financeira exige aprovação humana neste MVP).
  */
 export async function optimizeCampaign(
-  metaCampaignId: string
+  metaCampaignId: string,
+  options?: {
+    governance?: GovernanceContext;
+    trafficGate?: TrafficGate;
+    simulatedDecision?: string;
+    simulatedInsights?: AdInsights;
+  }
 ): Promise<OptimizeCampaignResult> {
-  const insightsResult = await getAdInsights(metaCampaignId);
+  const insightsResult = options?.simulatedInsights
+    ? { success: true, insights: options.simulatedInsights, error: undefined }
+    : externalActionsEnabled() && evaluateTrafficGate(options?.trafficGate).decision === "allow"
+      ? await getAdInsights(metaCampaignId)
+      : { success: false, insights: undefined, error: "Insights externos bloqueados pela governança ou ações externas desativadas." };
 
   if (!insightsResult.success || !insightsResult.insights) {
     return { success: false, error: insightsResult.error || "Sem insights disponíveis" };
@@ -137,6 +170,8 @@ CPC controlado sugere "increase_budget". Caso contrário, "keep".`;
     agent: TrafficManagerAgent,
     taskDescription,
     maxTokens: 200,
+    governance: options?.governance,
+    simulatedOutput: options?.simulatedDecision,
   });
 
   if (!decisionResult.success || !decisionResult.output) {
@@ -160,14 +195,21 @@ CPC controlado sugere "increase_budget". Caso contrário, "keep".`;
   }
 
   let actionApplied = false;
-  if (decision.action === "pause") {
-    const pauseResult = await updateCampaignStatus({
-      campaignId: metaCampaignId,
-      status: "PAUSED",
-    });
-    actionApplied = pauseResult.success;
+  let execution: OptimizeCampaignResult["execution"] = "simulated";
+  if (decision.action === "pause" || decision.action === "increase_budget") {
+    const gate = evaluateTrafficGate(options?.trafficGate);
+    if (gate.decision !== "allow") execution = "blocked";
+    else if (!externalActionsEnabled()) execution = "simulated";
+    else if (decision.action === "pause") {
+      const pauseResult = await updateCampaignStatus({
+        campaignId: metaCampaignId,
+        status: "PAUSED",
+      });
+      actionApplied = pauseResult.success;
+      execution = actionApplied ? "applied" : "blocked";
+    }
   }
-  // "increase_budget" não é aplicado automaticamente — fica como recomendação
+  // Aumento de orçamento nunca é aplicado automaticamente.
 
   return {
     success: true,
@@ -175,6 +217,7 @@ CPC controlado sugere "increase_budget". Caso contrário, "keep".`;
     reasoning: decision.reasoning,
     insights,
     actionApplied,
+    execution,
   };
 }
 
@@ -188,6 +231,9 @@ export interface PlanTikTokAdCampaignInput {
   objective: string;
   monthlyBudget: number;
   targetAudience?: string;
+  governance?: GovernanceContext;
+  trafficGate?: TrafficGate;
+  simulatedPlan?: string;
 }
 
 export interface PlanTikTokAdCampaignResult {
@@ -196,6 +242,7 @@ export interface PlanTikTokAdCampaignResult {
   dailyBudget?: number;
   reasoning?: string;
   tiktokCampaignId?: string;
+  execution?: "simulated" | "blocked" | "created";
   error?: string;
 }
 
@@ -220,10 +267,12 @@ orçamento diário mínimo de R$ 50 — se o cálculo der menos que isso, use R$
     agent: TrafficManagerAgent,
     taskDescription,
     maxTokens: 250,
+    governance: input.governance,
+    simulatedOutput: input.simulatedPlan,
   });
 
   if (!planResult.success || !planResult.output) {
-    return { success: false, error: planResult.error || "Sem resposta do agente" };
+    return { success: false, execution: "blocked", error: planResult.error || "Sem resposta do agente" };
   }
 
   let plan: { tiktokObjective: string; dailyBudget: number; reasoning: string };
@@ -237,6 +286,18 @@ orçamento diário mínimo de R$ 50 — se o cálculo der menos que isso, use R$
     };
   }
 
+  const gate = evaluateTrafficGate(input.trafficGate);
+  if (gate.decision !== "allow" || !externalActionsEnabled()) {
+    return {
+      success: true,
+      tiktokObjective: plan.tiktokObjective as PlanTikTokAdCampaignResult["tiktokObjective"],
+      dailyBudget: plan.dailyBudget,
+      reasoning: plan.reasoning,
+      execution: gate.decision === "allow" ? "simulated" : "blocked",
+      error: gate.decision === "allow" ? undefined : `Campanha não criada: ${gate.reason}`,
+    };
+  }
+
   const campaignResult = await createTikTokAdCampaign({
     name: input.campaignName,
     objective: plan.tiktokObjective as CreateTikTokAdCampaignInput["objective"],
@@ -244,11 +305,12 @@ orçamento diário mínimo de R$ 50 — se o cálculo der menos que isso, use R$
   });
 
   return {
-    success: true,
+    success: campaignResult.success,
     tiktokObjective: plan.tiktokObjective as PlanTikTokAdCampaignResult["tiktokObjective"],
     dailyBudget: plan.dailyBudget,
     reasoning: plan.reasoning,
     tiktokCampaignId: campaignResult.success ? campaignResult.campaignId : undefined,
+    execution: campaignResult.success ? "created" : "blocked",
     error: campaignResult.success ? undefined : campaignResult.error,
   };
 }

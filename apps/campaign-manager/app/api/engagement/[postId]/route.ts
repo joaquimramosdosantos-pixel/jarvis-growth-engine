@@ -9,8 +9,9 @@ import { createAgentLogServer } from "@jarvis/platform-data-client";
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { postId: string } }
+  { params: paramsPromise }: { params: Promise<{ postId: string }> }
 ) {
+  const params = await paramsPromise;
   const result = await triageComments(params.postId);
 
   if (!result.success) {
@@ -22,8 +23,9 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { postId: string } }
+  { params: paramsPromise }: { params: Promise<{ postId: string }> }
 ) {
+  const params = await paramsPromise;
   try {
     const triageResult = await triageComments(params.postId);
 

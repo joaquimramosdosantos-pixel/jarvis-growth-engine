@@ -27,3 +27,5 @@ temp
 # Supabase CLI local
 supabase/.branches
 supabase/.temp
+
+**/.next/

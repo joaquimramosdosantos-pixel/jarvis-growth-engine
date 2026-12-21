@@ -1,3 +1,4 @@
+export * from "./governance";
 // packages/ai-core/index.ts
 export * from "./client";
 export * from "./run-agent";

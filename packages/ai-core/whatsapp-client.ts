@@ -1,17 +1,25 @@
 // packages/ai-core/whatsapp-client.ts
-// Cliente para enviar mensagens via WhatsApp Cloud API (Meta)
+// Cliente WhatsApp governado. Por padrão só simula e nunca chama a Meta.
+
+import { evaluateWhatsAppGate, externalActionsEnabled, type Decision, type WhatsAppGate } from "./governance";
 
 const WHATSAPP_API_VERSION = "v20.0";
 
 export interface SendWhatsAppMessageInput {
   to: string; // número no formato internacional, ex: 5511999999999
   message: string;
+  gate?: WhatsAppGate;
 }
 
 export interface SendWhatsAppMessageResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  decision: Decision;
+  delivery: "simulated" | "blocked" | "sent";
+  reason: string;
+  costCents: number;
+  externalMessageSent: boolean;
 }
 
 /**
@@ -21,6 +29,30 @@ export interface SendWhatsAppMessageResult {
 export async function sendWhatsAppMessage(
   input: SendWhatsAppMessageInput
 ): Promise<SendWhatsAppMessageResult> {
+  const gate = evaluateWhatsAppGate(input.gate);
+  if (gate.decision !== "allow") {
+    return {
+      success: false,
+      error: `WhatsApp bloqueado: ${gate.reason}`,
+      decision: gate.decision,
+      delivery: "blocked",
+      reason: gate.reason,
+      costCents: 0,
+      externalMessageSent: false,
+    };
+  }
+  if (!externalActionsEnabled()) {
+    return {
+      success: true,
+      messageId: `simulated:${input.gate!.idempotencyKey}`,
+      decision: gate.decision,
+      delivery: "simulated",
+      reason: "external_actions_disabled",
+      costCents: input.gate!.estimatedCostCents,
+      externalMessageSent: false,
+    };
+  }
+
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const token = process.env.WHATSAPP_API_TOKEN;
 
@@ -28,6 +60,11 @@ export async function sendWhatsAppMessage(
     return {
       success: false,
       error: "WHATSAPP_PHONE_NUMBER_ID ou WHATSAPP_API_TOKEN não configurados",
+      decision: gate.decision,
+      delivery: "blocked",
+      reason: "provider_not_configured",
+      costCents: 0,
+      externalMessageSent: false,
     };
   }
 
@@ -51,15 +88,36 @@ export async function sendWhatsAppMessage(
 
     if (!response.ok) {
       const errorBody = await response.text();
-      return { success: false, error: `WhatsApp API error: ${errorBody}` };
+      return {
+        success: false,
+        error: `WhatsApp API error: ${errorBody}`,
+        decision: gate.decision,
+        delivery: "blocked",
+        reason: "provider_error",
+        costCents: 0,
+        externalMessageSent: false,
+      };
     }
 
     const data = await response.json();
-    return { success: true, messageId: data.messages?.[0]?.id };
+    return {
+      success: true,
+      messageId: data.messages?.[0]?.id,
+      decision: gate.decision,
+      delivery: "sent",
+      reason: "sent",
+      costCents: input.gate!.estimatedCostCents,
+      externalMessageSent: true,
+    };
   } catch (err) {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Erro ao enviar mensagem WhatsApp",
+      decision: gate.decision,
+      delivery: "blocked",
+      reason: "provider_error",
+      costCents: 0,
+      externalMessageSent: false,
     };
   }
 }

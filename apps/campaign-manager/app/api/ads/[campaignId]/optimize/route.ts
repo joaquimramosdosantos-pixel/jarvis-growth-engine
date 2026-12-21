@@ -5,8 +5,9 @@ import { createAgentLogServer } from "@jarvis/platform-data-client";
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { campaignId: string } }
+  { params: paramsPromise }: { params: Promise<{ campaignId: string }> }
 ) {
+  const params = await paramsPromise;
   try {
     const result = await optimizeCampaign(params.campaignId);
 

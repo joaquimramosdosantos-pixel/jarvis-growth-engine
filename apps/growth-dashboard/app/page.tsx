@@ -69,7 +69,7 @@ export default function DashboardPage() {
       try {
         const { leads: data } = await getLeads(accessToken!, organizationId);
         setLeads(data || []);
-      } catch (err) {
+      } catch {
         setError("Não foi possível carregar os leads. Verifique a configuração da Data API.");
       } finally {
         setLoading(false);
