@@ -7,7 +7,7 @@ import Link from "next/link";
 import { ArrowLeft, Sparkles, Loader2, Copy, Check } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { getLeadById, getLeadInteractions } from "@jarvis/platform-data-client";
-import { Lead, LeadInteraction, Proposal } from "@/lib/types";
+import { Lead, LeadInteraction } from "@/lib/types";
 
 const PLANS = [
   { name: "PME", price: 297, period: "mensal" as const },

@@ -5,8 +5,9 @@ import { generateContent } from "@jarvis/ai-core";
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise;
   try {
     const { data: item, error: fetchError } = await supabaseAdmin
       .from("content_calendar")

@@ -4,6 +4,7 @@
 import { runAgent } from "./run-agent";
 import { FollowUpAgent } from "../../agents/follow-up-agent";
 import { sendWhatsAppMessage } from "./whatsapp-client";
+import type { GovernanceContext, WhatsAppGate } from "./governance";
 
 export interface LeadForFollowUp {
   id: string;
@@ -42,7 +43,12 @@ export interface FollowUpResult {
  * registrado para envio externo, já que não há provedor de email configurado).
  */
 export async function runFollowUpForLead(
-  lead: LeadForFollowUp
+  lead: LeadForFollowUp,
+  options?: {
+    governance?: GovernanceContext;
+    whatsappGate?: WhatsAppGate;
+    simulatedMessage?: string;
+  }
 ): Promise<FollowUpResult> {
   const matchingRule = FOLLOW_UP_RULES.find(
     (rule) =>
@@ -68,6 +74,8 @@ Não use saudação genérica tipo "Olá, tudo bem?" — vá direto ao ponto de 
     agent: FollowUpAgent,
     taskDescription,
     maxTokens: 200,
+    governance: options?.governance,
+    simulatedOutput: options?.simulatedMessage,
   });
 
   if (!agentResult.success || !agentResult.output) {
@@ -84,6 +92,7 @@ Não use saudação genérica tipo "Olá, tudo bem?" — vá direto ao ponto de 
     const sendResult = await sendWhatsAppMessage({
       to: lead.phone,
       message: agentResult.output,
+      gate: options?.whatsappGate,
     });
 
     return {
